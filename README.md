@@ -4,6 +4,14 @@
 
 ---
 
+## [AI Infrastructure · 每天一小时](AI-Infra/README.md)
+
+从本地请求压测到 GPU 集群的两年共学计划。欢迎一起复现实验、补充资源和维护专题。
+
+[第一周](AI-Infra/plan/Q1.md#w001) · [每日打卡](AI-Infra/CHECKIN.md) · [行业动态](AI-Infra/radar/README.md) · [参与共建](AI-Infra/CONTRIBUTING.md) · [English](AI-Infra/EN.md)
+
+---
+
 ## Why this repo
 **Agentic AI**（代理式 / 智能体）正在从“概念与玩具”快速走向“工程与产品”。但大量内容存在：
 - 只讲概念，不给可复现代码

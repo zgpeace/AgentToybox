@@ -1,0 +1,28 @@
+# 共建 AI Infrastructure · Contributing
+
+欢迎中文和英文贡献。可以只改一道题、复验一条数据，或长期维护一条技术路线。当前目录独立组织，不改变仓库其他模块的维护方式。
+
+[推荐资源](https://github.com/zgpeace/AgentToybox/issues/new?title=%5BAI+Infra%5D+%E6%8E%A8%E8%8D%90%E8%B5%84%E6%BA%90&body=%E6%9D%A5%E6%BA%90%E4%B8%8E%E5%8F%91%E5%B8%83%E6%97%A5%E6%9C%9F%EF%BC%9A%0A%E9%80%82%E7%94%A8%E5%91%A8%E6%AC%A1%E4%B8%8E%E7%89%88%E6%9C%AC%EF%BC%9A%0A35+%E5%88%86%E9%92%9F%E5%8F%AF%E9%AA%8C%E8%AF%81%E7%9A%84%E6%AD%A5%E9%AA%A4%EF%BC%9A%0A%E4%B8%8E%E5%B7%B2%E6%9C%89%E8%B5%84%E6%96%99%E7%9A%84%E5%B7%AE%E5%BC%82%EF%BC%9A) · [报告实验问题](https://github.com/zgpeace/AgentToybox/issues/new?title=%5BAI+Infra%5D+%E6%8A%A5%E5%91%8A%E5%AE%9E%E9%AA%8C%E9%97%AE%E9%A2%98&body=%E5%91%A8%E6%AC%A1%E4%B8%8E%E7%8E%AF%E5%A2%83%EF%BC%9A%0A%E6%9C%80%E5%B0%8F%E5%A4%8D%E7%8E%B0%EF%BC%9A%0A%E9%A2%84%E6%9C%9F%E4%B8%8E%E5%AE%9E%E6%B5%8B%EF%BC%9A%0A) · [认领专题](https://github.com/zgpeace/AgentToybox/issues/new?title=%5BAI+Infra%5D+%E8%AE%A4%E9%A2%86%E4%B8%93%E9%A2%98&body=%E5%B8%8C%E6%9C%9B%E7%BB%B4%E6%8A%A4%E7%9A%84%E6%A8%A1%E5%9D%97%EF%BC%9A%0A%E9%A6%96%E4%B8%AA%E6%94%B9%E8%BF%9B%EF%BC%9A%0A%E5%8F%AF%E6%8A%95%E5%85%A5%E6%97%B6%E9%97%B4%E5%92%8C%E5%A4%8D%E6%9F%A5%E5%91%A8%E6%9C%9F%EF%BC%9A%0A)
+
+## 可以从这三件小事开始
+
+1. W001 新增一条两名 worker 同时空闲时的边界测试，附手算过程。
+2. W017 为 KV 估算添加一组带单位的 GQA 样例，并说明分片和缓存共享假设。
+3. W025 对齐两个推理引擎的 benchmark 字段。标注版本、同名异义和缺失值。
+
+## 从提出到合并
+
+- 先查 [已有讨论](https://github.com/zgpeace/AgentToybox/issues?q=is%3Aissue+AI+Infra) 和 [待审 PR](https://github.com/zgpeace/AgentToybox/pulls)。小修可直接提 PR。大改先说明想维护的内容，在 Issue 留言协调，避免重复。
+- Fork 后建分支，只改 AI-Infra 下的相关文件。学习任务直接改 plan/Q*.md，保留 D 编号、日期和每周导航。新课优先放入 labs/ 或专题扩展。新增资源标注权威出处、适用周次和练习。
+- 在 AI-Infra 内运行 `python3 -m unittest discover -s labs -v` 和 `python3 study.py check`。新性能结论要有环境、命令、对照、失败数与原始汇总。禁止上传私有数据、认证凭证、未经允许转载的课程答案。
+- 提交到 zgpeace/AgentToybox 的 main 分支请求审阅，标题使用 [AI Infra] 加动词和范围。维护者检查来源、复现、正确性和重复项后决定合并。专题认领不自动授予写权限。欢迎在 PR 中互相评审。
+- 长期维护者可按月检查自己认领的主题，更新失效链接和版本说明，无法继续时在原 Issue 留下交接信息。资料按价值筛选，不按赞助、热度或链接数量排名。
+
+### PR 说明 / Pull request checklist
+
+- [ ] Scope / 对应周次与解决的问题
+- [ ] Source / 原始来源、版本和发布日期
+- [ ] Validation / 实际运行过的命令、结果与限制
+- [ ] Review / AI 辅助范围和人工复核内容
+
+向其他仓库贡献前，重新核对它的贡献指南和认领状态。先做真实复现，区分自行验证、已提交和已合并。
