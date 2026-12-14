@@ -8,7 +8,7 @@
 
 从本地请求压测到 GPU 集群的两年共学计划。欢迎一起复现实验、补充资源和维护专题。
 
-[第一周](AI-Infra/plan/Q1.md#w001) · [每日打卡](AI-Infra/CHECKIN.md) · [行业动态](AI-Infra/radar/README.md) · [参与共建](AI-Infra/CONTRIBUTING.md) · [English](AI-Infra/EN.md)
+[打开动态打卡页](https://zgpeace.github.io/ai-infra/) · [第一周](AI-Infra/plan/Q1.md#w001) · [每日打卡](AI-Infra/CHECKIN.md) · [行业动态](AI-Infra/radar/README.md) · [参与共建](AI-Infra/CONTRIBUTING.md) · [English](AI-Infra/EN.md)
 
 ---
 

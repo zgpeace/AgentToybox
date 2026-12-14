@@ -4,7 +4,7 @@
 
 A community study track for systems engineers. Start with a CPU simulation, then build inference benchmarks, study GPU kernels, distribute training and operate serving systems. Join on any day. English and Chinese contributions are welcome.
 
-[第一周](plan/Q1.md#w001) · [首个实验](labs/README.md) · [资源导航](RESOURCES.md) · [行业周报](radar/README.md) · [参与共建](CONTRIBUTING.md) · [English](EN.md)
+[打开动态打卡页](https://zgpeace.github.io/ai-infra/) · [第一周](plan/Q1.md#w001) · [首个实验](labs/README.md) · [资源导航](RESOURCES.md) · [行业周报](radar/README.md) · [参与共建](CONTRIBUTING.md) · [English](EN.md)
 
 ## 今天做什么？
 
@@ -30,7 +30,7 @@ python3 labs/queue_lab.py
 
 ### 用手机或团队打卡
 
-打开下方阶段表，按日期查找。复制 [打卡模板](CHECKIN.md) 到自己的笔记或 Fork。共享计划里的复选框只作示例，个人进度不提交到主分支。团队可在自己的仓库每月建一条汇总 Issue，成员用评论记录，避免每天刷屏。
+直接使用 [打开动态打卡页](https://zgpeace.github.io/ai-infra/) 查看日历、计时、保存学习证据和累计进度。也可以打开下方阶段表，按日期查找。复制 [打卡模板](CHECKIN.md) 到自己的笔记或 Fork。共享计划里的复选框只作示例，个人进度不提交到主分支。团队可在自己的仓库每月建一条汇总 Issue，成员用评论记录，避免每天刷屏。
 
 ## 两年路线
 
