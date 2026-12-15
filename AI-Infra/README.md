@@ -1,14 +1,14 @@
-# AI Infrastructure · One Hour a Day
+# AI Infra 180 Days Challenge · 每天一小时
 
-**每天 60 分钟，365 天完成四件作品。先测延迟、质量和成本，再优化推理、部署服务和验证训练恢复。**
+**每天 60 分钟，半年完成六件作品。先验证推理延迟、质量与成本，再做引擎优化、GPU 编程、分布式训练、GRPO 和服务部署。**
 
 A community study track for systems engineers. Start with a CPU simulation, then build inference benchmarks, profile GPU workloads, distribute training and operate serving systems. Join on any day. English and Chinese contributions are welcome.
 
-[打开动态打卡页](https://zgpeace.github.io/ai-infra/) · [第一周](plan/Q1.md#w001) · [首个实验](labs/README.md) · [资源导航](RESOURCES.md) · [行业周报](radar/README.md) · [参与共建](CONTRIBUTING.md) · [English](EN.md)
+[打开动态打卡页](https://zgpeace.github.io/ai-infra/) · [第一周](plan/M1.md#w001) · [首个实验](labs/README.md) · [资源导航](RESOURCES.md) · [行业周报](radar/README.md) · [参与共建](CONTRIBUTING.md) · [English](EN.md)
 
 ## 今天做什么？
 
-公开日历从 2026-12-14 到 2027-12-13，52 周加 1 天收尾，共 365 次。可按日期跟学，也可从 D001 自定进度。错过一天就接着做。
+公开日历从 2026-12-14 到 2027-06-11，共 180 天。每阶段 30 天，包含 4 个七天主题和 2 天作品验收。可按日期跟学，也可从 D001 自定进度。错过一天就接着做。
 
 1. **10 分钟**　读本周资料中和今天有关的一段，写下预测。
 2. **35 分钟**　只做当天的一件事，保存一条命令、一次测量或一张图。
@@ -35,18 +35,20 @@ python3 labs/queue_lab.py
 
 直接使用 [打开动态打卡页](https://zgpeace.github.io/ai-infra/) 查看日历、计时、保存学习证据和累计进度。也可以打开下方阶段表，按日期查找。复制 [打卡模板](CHECKIN.md) 到自己的笔记或 Fork。共享计划里的复选框只作示例，个人进度不提交到主分支。团队可在自己的仓库每月建一条汇总 Issue，成员用评论记录，避免每天刷屏。
 
-## 一年路线 · 先做能测量、能复用的实验
+## 半年路线 · 每 30 天交付一件作品
 
-前四周从排队、尾延迟、并发走到流式响应。第 10 周检查答案质量，第 11 周算每次成功任务的成本。用同一组输入比较后续优化，记录速度、质量与成本的取舍。
+D001 从 CPU 排队模拟开始。D022 检查答案质量，D026 起计算每次达标的成本。D038 开始估算 KV 缓存。高阶算子、并行策略与面试专项可从[原版专题库](https://github.com/zgpeace/AgentToybox/tree/2c7f617eb1feefd20b6fa92fef3e7cddca0784a8/AI-Infra/plan)选修。
 
-| 阶段 | 起止日期 | 周次 | 阶段作品 |
+| 阶段 | 任务 | 日期 | 作品 |
 |---|---|---|---|
-| [Q1 · 推理压测、质量与成本](plan/Q1.md) | 2026-12-14 至 2027-03-14 | 1–13 | 一套可复跑的压测工具，附质量、延迟和单次成功任务成本对照表 |
-| [Q2 · 推理引擎与 GPU 性能](plan/Q2.md) | 2027-03-15 至 2027-06-13 | 14–26 | 显存估算器和两套推理配置的基准报告 |
-| [Q3 · 部署、监控与故障恢复](plan/Q3.md) | 2027-06-14 至 2027-09-12 | 27–39 | 一份经故障演练验证的部署与回滚手册 |
-| [Q4 · 分布式训练、GRPO 与综合项目](plan/Q4.md) | 2027-09-13 至 2027-12-13 | 40–52 | 一套可复现的综合项目、技术报告与开源贡献提案 |
+| [M1 · 推理压测、质量与成本](plan/M1.md) | D001–D030 | 2026-12-14 至 2027-01-12 | 请求压测工具与每次达标成本表 |
+| [M2 · 推理引擎与显存](plan/M2.md) | D031–D060 | 2027-01-13 至 2027-02-11 | KV 缓存估算器与推理引擎对照报告 |
+| [M3 · GPU 编程与性能分析](plan/M3.md) | D061–D090 | 2027-02-12 至 2027-03-13 | 带正确性测试的算子优化实验 |
+| [M4 · 分布式训练与恢复](plan/M4.md) | D091–D120 | 2027-03-14 至 2027-04-12 | 双进程训练与断点恢复演示 |
+| [M5 · 强化学习基础设施](plan/M5.md) | D121–D150 | 2027-04-13 至 2027-05-12 | 最小 GRPO 采样与奖励核验流水线 |
+| [M6 · 部署、可靠性与开源](plan/M6.md) | D151–D180 | 2027-05-13 至 2027-06-11 | 可复跑的服务演示、回滚手册与开源提案 |
 
-第 365 天集中复验。算子调优、并行策略与专项面试练习可按需从[原版专题库](https://github.com/zgpeace/AgentToybox/tree/2c7f617eb1feefd20b6fa92fef3e7cddca0784a8/AI-Infra/plan)选读。原有打卡按同一任务迁移，详见[记录说明](CHECKIN.md)。
+W001–W024 是七天学习单元，阶段末另有两天验收。每周复核一项上游变化，记录来源、版本和复验结果。没有合适的硬件可先做 CPU 模拟或分析公开日志，明确标注测量条件。旧版进度按原题匹配，详见[迁移说明](CHECKIN.md)。
 
 ## 实验和协作
 

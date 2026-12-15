@@ -1,8 +1,10 @@
-# AI Infrastructure · One Hour a Day
+# AI Infra 180 Days Challenge
 
-A 365-day, practice-first study track. The daily cards are in Chinese. English experiments, reviews and contributions are welcome. Use the dates or start at D001 at your own pace.
+A 180-day, practice-first study track. The daily cards are in Chinese. English experiments, reviews and contributions are welcome. Use the dates or start at D001 at your own pace.
 
-[Q1 Performance, quality and cost](plan/Q1.md) · [Q2 Serving and GPU profiling](plan/Q2.md) · [Q3 Deployment and reliability](plan/Q3.md) · [Q4 Distributed training, GRPO and capstone](plan/Q4.md)
+[M1 Benchmarking and cost](plan/M1.md) · [M2 Inference engines](plan/M2.md) · [M3 GPU programming](plan/M3.md) · [M4 Distributed training](plan/M4.md) · [M5 RL infrastructure](plan/M5.md) · [M6 Production and open source](plan/M6.md)
+
+Each stage has four seven-day units and two days for reproducibility checks. The calendar runs from December 14, 2026 to June 11, 2027.
 
 ## First hour
 

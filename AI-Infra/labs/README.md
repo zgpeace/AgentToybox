@@ -45,4 +45,4 @@ python3 -m unittest discover -s labs -v
 
 本实验是确定性、先来先服务的排队模拟。没有真实模型、网络、抢占、批处理或 GPU 争用。不能据此预测真实服务加卡收益。
 
-[返回第一周](../plan/Q1.md#w001) · [下一周](../plan/Q1.md#w002)
+[返回第一周](../plan/M1.md#w001) · [下一周](../plan/M1.md#w002)
