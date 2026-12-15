@@ -1,8 +1,8 @@
 # AI Infrastructure · One Hour a Day
 
-A 731-day, practice-first study track. The daily cards are in Chinese. English experiments, reviews and contributions are welcome. Use the dates or start at D001 at your own pace.
+A 365-day, practice-first study track. The daily cards are in Chinese. English experiments, reviews and contributions are welcome. Use the dates or start at D001 at your own pace.
 
-[Q1 Measurement](plan/Q1.md) · [Q2 Inference engines](plan/Q2.md) · [Q3 GPU kernels](plan/Q3.md) · [Q4 Distributed training](plan/Q4.md) · [Q5 Clusters](plan/Q5.md) · [Q6 Reliability](plan/Q6.md) · [Q7 Open source](plan/Q7.md) · [Q8 Capstone](plan/Q8.md)
+[Q1 Performance, quality and cost](plan/Q1.md) · [Q2 Serving and GPU profiling](plan/Q2.md) · [Q3 Deployment and reliability](plan/Q3.md) · [Q4 Distributed training, GRPO and capstone](plan/Q4.md)
 
 ## First hour
 

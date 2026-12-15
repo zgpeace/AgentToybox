@@ -6,7 +6,7 @@
 
 ## [AI Infrastructure · 每天一小时](AI-Infra/README.md)
 
-从本地请求压测到 GPU 集群的两年共学计划。欢迎一起复现实验、补充资源和维护专题。
+365 天 AI Infra 共学计划。先测延迟、质量与成本，再做推理优化、部署和分布式训练。欢迎一起复现实验、补充资源和维护专题。
 
 [打开动态打卡页](https://zgpeace.github.io/ai-infra/) · [第一周](AI-Infra/plan/Q1.md#w001) · [每日打卡](AI-Infra/CHECKIN.md) · [行业动态](AI-Infra/radar/README.md) · [参与共建](AI-Infra/CONTRIBUTING.md) · [English](AI-Infra/EN.md)
 
@@ -151,4 +151,3 @@ make eval DEMO=demos/50-evaluation
 
 
 ![dashang]( ./images/pay.png)
-
