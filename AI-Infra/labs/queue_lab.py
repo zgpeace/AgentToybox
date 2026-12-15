@@ -40,15 +40,25 @@ def simulate(service, workers=1, interval=10):
 
 
 if __name__ == '__main__':
+    # 创建命令行参数解析器 p。运行时加 --help，就能看到文件顶部的说明文字（__doc__）。
     p = argparse.ArgumentParser(description=__doc__)
+    # --workers 指定能同时处理请求的工作单元数。type=int 把输入转成整数，省略时默认用 1 个。
     p.add_argument('--workers', type=int, default=1)
+    # --interval 指定相邻请求的到达间隔（毫秒）。默认每隔 10 毫秒来一条请求。
     p.add_argument('--interval', type=int, default=10)
+    # --slow-last 是开关，无需填值。store_true 表示写了这个选项就是 True，省略就是 False。
     p.add_argument('--slow-last', action='store_true')
+    # 读取命令行参数，把结果存到 a。比如传入 --workers 2，a.workers 就是 2。
     a = p.parse_args()
+    # not 会反转范围判断。工作单元数超出 1 到 1000，或（or）到达间隔为负数，就进入下面的错误处理。
     if not 1 <= a.workers <= 1000 or a.interval < 0:
+        # 显示参数用法和错误原因，然后退出程序。
         p.error("workers must be 1..1000 and interval >= 0")
     # 固定 20 条请求和处理总量。--slow-last 只把慢请求从队首移到队尾，便于对照。
+    # [8] * 20 把单元素列表重复 20 次，先将 20 条请求的服务时间都设为 8 毫秒。
     durations = [8] * 20
+    # 命令行的 --slow-last 对应 a.slow_last。开关打开时选 -1（最后一条），否则选 0（第一条）。
+    # 把选中请求的服务时间改为 60 毫秒，其余 19 条仍为 8 毫秒。
     durations[-1 if a.slow_last else 0] = 60
     rows = simulate(durations, a.workers, a.interval)
     print("Simulation (ms)")
