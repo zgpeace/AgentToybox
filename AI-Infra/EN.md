@@ -9,9 +9,13 @@ A 365-day, practice-first study track. The daily cards are in Chinese. English e
 Read for 10 minutes, experiment for 35, verify for 10 and log for 5. From the AI-Infra directory run the following with Python 3.10+.
 
 ```bash
+/* 查看最早还没有完成的任务。 */
 python3 study.py next
+/* 先运行单个 worker 的基准实验。 */
 python3 labs/queue_lab.py
+/* 增加一个 worker，对比排队时间。 */
 python3 labs/queue_lab.py --workers 2
+/* 运行实验目录中的单元测试。 */
 python3 -m unittest discover -s labs -v
 ```
 

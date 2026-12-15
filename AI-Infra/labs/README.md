@@ -15,10 +15,15 @@
 在 AI-Infra 下使用 Python 3.10+。不需要 GPU、API 密钥或第三方包。
 
 ```bash
+<!-- 先运行单个 worker 的基准实验。 -->
 python3 labs/queue_lab.py
+<!-- 增加一个 worker，对比排队时间。 -->
 python3 labs/queue_lab.py --workers 2
+<!-- 保持两个 worker，把请求间隔缩短到 5 毫秒。 -->
 python3 labs/queue_lab.py --workers 2 --interval 5
+<!-- 恢复默认并发和到达间隔，仅把慢请求移到队尾。 -->
 python3 labs/queue_lab.py --slow-last
+<!-- 运行实验目录中的单元测试。 -->
 python3 -m unittest discover -s labs -v
 ```
 

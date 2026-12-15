@@ -20,9 +20,12 @@ A community study track for systems engineers. Start with a CPU simulation, then
 在 Mac、Linux 或 Windows 的 Python 3.10+ 环境中运行，入门脚本只依赖标准库。
 
 ```bash
+<!-- 首次使用时下载仓库，再进入课程目录。 -->
 git clone https://github.com/zgpeace/AgentToybox.git
 cd AgentToybox/AI-Infra
+<!-- 查看最早还没有完成的任务。 -->
 python3 study.py next
+<!-- 先运行单个 worker 的基准实验。 -->
 python3 labs/queue_lab.py
 ```
 

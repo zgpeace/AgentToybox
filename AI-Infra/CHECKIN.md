@@ -38,9 +38,13 @@ D___ · 日期 · 实际分钟数
 在 AI-Infra 目录操作。today 使用电脑本地日期，next 按尚未记录的最小编号前进。即使晚几个月加入，也可从第一天开始。
 
 ```bash
+<!-- 查看日历上今天的任务。 -->
 python3 study.py today
+<!-- 查看最早还没有完成的任务。 -->
 python3 study.py next
+<!-- 按编号查看第一天的题目。 -->
 python3 study.py show 1
+<!-- 查看累计完成数和本地记录路径。 -->
 python3 study.py status
 ```
 
