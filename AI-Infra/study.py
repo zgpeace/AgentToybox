@@ -122,6 +122,12 @@ def main():
     topic, line = rows[n]
     print(topic.replace("../",""))
     print(line.replace('[ ]','[x]' if n in done else '[ ]'))
+    # 只打印当天的编程要求和自测，不把后续任务混进来。
+    text = (ROOT/'plan'/f'M{(n-1)//30+1}.md').read_text(encoding='utf8')
+    for detail in text.split(line,1)[1].splitlines()[1:]:
+        if not detail.startswith('  - '):
+            break
+        print(detail.strip())
     print('10 min read · 35 min practice · 10 min verify · 5 min log')
 
 
