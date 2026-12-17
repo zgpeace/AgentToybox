@@ -1,0 +1,512 @@
+[
+  {
+    "n": 61,
+    "title": "把分数矩阵分给线程块",
+    "goal": "把二维块坐标和块内坐标还原为矩阵下标，证明每格只写一次。",
+    "why": "13 行、17 列的注意力分数用 4×8 的块覆盖，需要向上取整到 4×3 块。最右下块只有一个有效元素，所以行列都要做边界检查。",
+    "fig": [
+      "最后一个块落在哪里",
+      "块坐标 (3, 2)",
+      "起点 (12, 16)",
+      "仅 1 格有效"
+    ],
+    "task": "实现 cells(h, w)，输入非负行列数。按块行、块列、块内行、块内列遍历 4×8 块，返回有效坐标列表，下标从零开始。",
+    "code": "def cells(h, w):\n    out = []\n    for br in range((h + 3) // 4):\n        for bc in range((w + 7) // 8):\n            for dr in range(4):\n                for dc in range(8):\n                    r, c = 4 * br + dr, 8 * bc + dc\n                    if r < h and c < w:\n                        out.append((r, c))\n    return out",
+    "tests": "pts = cells(13, 17)\nassert sorted(pts) == [(r,c) for r in range(13) for c in range(17)]\nassert cells(0, 4) == [] and cells(1, 1) == [(0, 0)]",
+    "stretch": "给每个块加一个无效槽位计数器，比较 13×17 和 12×16。",
+    "check": "前者覆盖 221 个元素，空出 163 个槽位。后者正好铺满 6 块。"
+  },
+  {
+    "n": 62,
+    "title": "数一数合并访存的扇区",
+    "goal": "从字节地址推导一次 warp 读取跨越的扇区数。",
+    "why": "模拟 32 个线程各读一个对齐的 4 字节数。把每个起始地址整除 32 后去重，就能数出触及的 32 字节扇区。偏移一个数就可能多跨一个扇区，缓存命中另计。",
+    "fig": [
+      "从第 1 个字开始连续读",
+      "字下标 1 到 32",
+      "首字节 4 到 128",
+      "扇区 0 到 4"
+    ],
+    "task": "实现 sectors(step, offset=0)，步长与起始偏移均按非负的 4 字节字数给出，返回该组访问触及的扇区个数。",
+    "code": "def sectors(step, offset=0):\n    addresses = [4 * (offset + i * step) for i in range(32)]\n    touched = {a // 32 for a in addresses}\n    return len(touched)",
+    "tests": "assert [sectors(s) for s in (1, 2, 32)] == [4, 8, 32]\nassert sectors(1, 1) == 5 and sectors(0) == 1",
+    "stretch": "枚举连续访问的前 16 种字偏移，找出恰好只用 4 个扇区的位置。",
+    "check": "偏移 0 和 8 字时各用 4 个扇区，其余需 5 个。"
+  },
+  {
+    "n": 63,
+    "title": "给共享内存转置补一列",
+    "goal": "找出共享内存同列读取中的 bank 冲突，并识别广播。",
+    "why": "假设 32 个 bank 按 4 字节字交错排列。行宽 32 时，每行首字都在 bank 0，加一列后会分散到 32 个 bank。多个线程读同一地址可以广播，计数时先去重。",
+    "fig": [
+      "一列由 32 个线程读取",
+      "行宽 33 个字",
+      "字地址 0、33、66…",
+      "bank 0、1、2…"
+    ],
+    "task": "实现 conflict(pitch)，模拟 32 个线程分别读第 i 行首字，行距为非负整数字数。返回任一 bank 接收的最多不同字数。",
+    "code": "from collections import Counter\n\ndef conflict(pitch):\n    words = {i * pitch for i in range(32)}\n    loads = Counter(w % 32 for w in words)\n    return max(loads.values())",
+    "tests": "assert (conflict(32), conflict(33)) == (32, 1)\nassert conflict(0) == 1 and conflict(34) == 2",
+    "stretch": "扫过 32 至 40 的行距，列出无冲突的行距并计算最小填充开销。",
+    "check": "33、35、37、39 均无冲突。给 32 列补一列多用 3.125% 的空间。"
+  },
+  {
+    "n": 64,
+    "title": "让长短序列分组执行",
+    "goal": "用活跃槽位占比量化变长序列同组执行的代价。",
+    "why": "把四个请求放进一组，每轮每个活跃请求生成一个词元，最长的请求决定轮数。短请求提前结束后仍占着槽位。按长度分组会改变空转量，也可能增加等待。",
+    "fig": [
+      "四路并行生成",
+      "长度 1、9、2、8",
+      "总槽位 4 × 9",
+      "20 个有效槽位"
+    ],
+    "task": "实现 usage(lengths)，对非负长度列表每四项分一组，尾组也占四槽。返回二元组（有效槽位数，总槽位数）。",
+    "code": "def usage(lengths):\n    capacity = 0\n    for i in range(0, len(lengths), 4):\n        capacity += 4 * max(lengths[i:i+4])\n    return sum(lengths), capacity",
+    "tests": "seq = [1,9,2,8,3,7,4,6]\nassert usage(seq) == (40, 64) and usage(sorted(seq)) == (40, 52)\nassert usage([]) == (0, 0) and usage([2]) == (2, 8)",
+    "stretch": "返回每轮的活跃掩码，并验证每轮为真的格数之和与有效槽位数相同。",
+    "check": "第一组前三轮分别有 4、3、2 个活跃请求。排序后整批空转从 24 槽降到 12 槽。"
+  },
+  {
+    "n": 65,
+    "title": "用树形归约找到行最大值",
+    "goal": "模拟并行两两归约，选出不会污染负分数的填充值。",
+    "why": "五个分数补到八个槽位后，每一轮只保留相邻两数中的较大者，三轮就剩一个。负无穷对最大值运算没有影响。若用零补齐，全负行会被错误地抬到零。",
+    "fig": [
+      "全负分数的归约",
+      "5 项补至 8 项",
+      "8 → 4 → 2 → 1",
+      "最大值 −2"
+    ],
+    "task": "实现 row_max(xs)，输入非空有限分数列表。补至二次幂后逐层两两比较，返回最大值和归约轮数。",
+    "code": "def row_max(xs):\n    width = 1 << (len(xs) - 1).bit_length()\n    row = list(xs) + [float('-inf')] * (width - len(xs))\n    steps = 0\n    while len(row) > 1:\n        row = [max(a,b) for a,b in zip(row[::2], row[1::2])]\n        steps += 1\n    return row[0], steps",
+    "tests": "assert row_max([-8,-2,-5,-9,-3]) == (-2, 3)\nassert row_max([-1]) == (-1, 0)",
+    "stretch": "把运算改成求和并更换填充值，比较两种归约在相同输入上的结果。",
+    "check": "求和以 0 填充得 −27，最大值以负无穷填充得 −2。两者都需三轮。"
+  },
+  {
+    "n": 66,
+    "title": "找出限制驻留块数的资源",
+    "goal": "用线程、寄存器和共享内存三个预算推算每个 SM 的驻留块上限。",
+    "why": "一块有 256 个线程，每线程 48 个寄存器，一块共占 12288 个寄存器。逐项整除后取最小值，才是能同时容纳的块数。这个简化模型忽略了分配粒度和其他硬件约束。",
+    "fig": [
+      "每个 SM 的预算",
+      "线程允许 8 块",
+      "寄存器允许 5 块",
+      "共享内存也限 5 块"
+    ],
+    "task": "实现 resident(regs, kib)，两个正整数分别为每线程寄存器数、每块共享内存 KiB。每个 SM 有 2048 个线程位、65536 个寄存器、64 KiB 共享内存，上限 16 块，每块 256 线程。",
+    "code": "def resident(regs, kib):\n    thread_limit = 2048 // 256\n    register_limit = 65536 // (256 * regs)\n    return min(16, thread_limit, register_limit, 64 // kib)",
+    "tests": "assert resident(48, 12) == resident(32, 12) == 5\nassert resident(32, 8) == 8 and resident(32, 65) == 0",
+    "stretch": "把每块线程数也设成参数，固定 48 个寄存器和 12 KiB，试算 128、256、512 线程。",
+    "check": "三种块大小对应 5、5、2 块。再换算为 640、1280、1024 个驻留线程。"
+  },
+  {
+    "n": 67,
+    "title": "筛选注意力归约的候选块",
+    "goal": "同时衡量空槽和块数，给真机基准留下互有优势的候选。",
+    "why": "行宽 769 时，块越大，需要的块越少，最后一块却可能更空。若另一配置的块数和空槽都不多，且至少一项更少，才可以按这两个指标淘汰当前配置。",
+    "fig": [
+      "行宽 769、块宽 128",
+      "需要 7 块",
+      "总槽位 896",
+      "空槽 127"
+    ],
+    "task": "实现 shortlist(n, widths)，输入正行宽和一组互异正块宽。返回按宽度升序排列的未被支配块宽，两项指标都越小越好。",
+    "code": "def shortlist(n, widths):\n    cost = {}\n    for w in widths:\n        blocks = (n + w - 1) // w\n        cost[w] = (blocks, blocks * w - n)\n    return sorted(w for w, (b,e) in cost.items()\n                  if not any(x <= b and y <= e and (x,y) != (b,e)\n                             for x,y in cost.values()))",
+    "tests": "assert shortlist(769, [64,128,256]) == [64,128,256]\nassert shortlist(128, [64,128,256]) == [128]",
+    "stretch": "为 769 加上块宽 512，检查它与 256 的空槽和块数，再写出一项模型没有覆盖的风险。",
+    "check": "512 与 256 都空出 255 槽，但块数由 4 降到 2，保留 64、128、512。还需测驻留限制。"
+  },
+  {
+    "n": 68,
+    "title": "给前向计算加计时点",
+    "goal": "写一个可注入时钟的计时器，把每段 CPU 耗时分开记录。",
+    "why": "连续读取四个时刻，相邻点作差便能拆出打分、归一化和加权三段耗时。用假时钟检验减法，再换成实时时钟。异步设备需要另设同步点或使用设备事件。",
+    "fig": [
+      "四次读数得到三段耗时",
+      "时刻 2、5、9、11",
+      "逐段相减",
+      "3、4、2 纳秒"
+    ],
+    "task": "实现 profile(stages, clock)，依次执行无参函数列表，传入返回纳秒数的时钟，返回各阶段耗时列表。允许空列表。",
+    "code": "def profile(stages, clock):\n    ticks = [clock()]\n    for stage in stages:\n        stage()\n        ticks.append(clock())\n    return [b - a for a, b in zip(ticks, ticks[1:])]",
+    "tests": "seen = []\nstages = [lambda i=i: seen.append(i) for i in range(3)]\nassert profile(stages, iter([2,5,9,11]).__next__) == [3,4,2]\nassert seen == [0,1,2] and profile([], lambda: 1) == []",
+    "stretch": "用 time.perf_counter_ns 给点积、指数和、加权和各计时 20 轮，记录首轮和其余轮的区别。",
+    "check": "假时钟总计 9 ns。实测应有 20 组三个非负数，注明 CPU、输入长度和计时开销。"
+  },
+  {
+    "n": 69,
+    "title": "从嵌套追踪中扣除重叠",
+    "goal": "合并子事件区间，计算父算子的独占时间。",
+    "why": "父事件持续 12 ms。两个子区间 1 至 6 和 4 至 9 重叠了 2 ms，直接相加会扣重。按开始时间排序，维护已覆盖的最右端，就能只扣新增部分。",
+    "fig": [
+      "同一时间轴",
+      "两段各 5 ms",
+      "去掉重叠 2 ms",
+      "父独占 4 ms"
+    ],
+    "task": "实现 exclusive(end, spans)，父区间从零到 end，子区间为其内部的起止时间对列表，可能乱序。按半开区间返回未覆盖的时长。",
+    "code": "def exclusive(end, spans):\n    right = covered = 0\n    for a, b in sorted(spans):\n        covered += max(0, b - max(a, right))\n        right = max(right, b)\n    return end - covered",
+    "tests": "assert exclusive(12, [(4,9),(1,6)]) == 4\nassert exclusive(12, [(1,9),(2,5),(9,12)]) == 1\nassert exclusive(12, []) == 12",
+    "stretch": "先把子区间裁到父区间内，支持来自不同采集窗口的追踪片段。",
+    "check": "父区间 0 至 12，子区间 −2 至 3、10 至 15 仅覆盖 5 ms，独占时间为 7 ms。"
+  },
+  {
+    "n": 70,
+    "title": "找出并行推理的关键路径",
+    "goal": "在有依赖的操作图中求完成时间，并定位一次无效优化。",
+    "why": "A 完成后，B 和 C 可同时执行，D 必须等两者。若 B 用时 7 ms 而 C 只用 4 ms，缩短 C 无法提前 D 的开始时刻。这里假定并行资源充足。",
+    "fig": [
+      "A 与 D 之间并行",
+      "A 用 2 ms",
+      "B、C 取较慢的 7",
+      "D 再用 3，共 12"
+    ],
+    "task": "实现 finish(jobs)，输入按拓扑顺序排列的（名称、毫秒、依赖名列表）三元组，返回全部作业的完成时间。空图返回 0。",
+    "code": "def finish(jobs):\n    times = {}\n    for name, cost, deps in jobs:\n        start = max((times[x] for x in deps), default=0)\n        times[name] = start + cost\n    return max(times.values(), default=0)",
+    "tests": "jobs = [('A',2,[]),('B',7,['A']),('C',4,['A']),('D',3,['B','C'])]\nassert finish(jobs) == 12\nassert finish([]) == 0 and finish([('x',2,[]),('y',3,[])]) == 3",
+    "stretch": "分别把 B、C 缩短 2 ms，再把 B 缩短 5 ms，比较三次端到端收益。",
+    "check": "三组完成时间依次为 10、12、9 ms。最后一组的等待由 C 决定。"
+  },
+  {
+    "n": 71,
+    "title": "验证批切片是否复制数据",
+    "goal": "用源数组的变化区分视图和副本，核算复制字节数。",
+    "why": "从同一片缓冲区取一段输入。字节数组的切片保存独立副本，memoryview 的切片继续引用原存储。修改源数据以后，两者的首字节可能不同，这正是复用缓冲区的隐患。",
+    "fig": [
+      "首字节改成 9",
+      "原数组首字节 1",
+      "切片副本仍为 1",
+      "共享视图变为 9"
+    ],
+    "task": "实现 inspect_slice(data, k)，data 为非空 bytes，k 在 1 到长度之间。复制为可变缓冲区，取前 k 字节的副本和视图，源首字节改成 9，返回两者首字节及切片复制字节数。",
+    "code": "def inspect_slice(data, k):\n    buf = bytearray(data)\n    copied = buf[:k]\n    shared = memoryview(buf)[:k]\n    buf[0] = 9\n    return copied[0], shared[0], len(copied)",
+    "tests": "assert inspect_slice(bytes([1,2,3]), 2) == (1,9,2)\nassert inspect_slice(bytes([0]), 1) == (0,9,1)",
+    "stretch": "给视图加 toreadonly()，先修改源，再尝试通过该视图写入，记录两次结果。",
+    "check": "只读视图能观察到源变为 9，但通过它写入会抛 TypeError。"
+  },
+  {
+    "n": 72,
+    "title": "给预热和离群点留证据",
+    "goal": "以中位数和绝对中位差 MAD 概括稳态耗时，保留异常轮次。",
+    "why": "先按固定轮数排除预热，再计算每个耗时到中位数的绝对距离。距离的中位数就是 MAD。若多数耗时相同，MAD 可能是零，不能直接拿它当除数。",
+    "fig": [
+      "五轮耗时 10、11、9、10、60",
+      "中位数 10",
+      "距离 0、1、1、0、50",
+      "MAD 为 1"
+    ],
+    "task": "实现 steady(ms, warm)，跳过开头 warm 轮，保证至少剩一轮。返回中位数、MAD、距离严格大于 3 倍 MAD 的原始零基下标列表。",
+    "code": "from statistics import median\n\ndef steady(ms, warm):\n    tail = ms[warm:]\n    mid = median(tail)\n    diff = [abs(x - mid) for x in tail]\n    mad = median(diff)\n    return mid, mad, [i for i,d in enumerate(diff, warm) if d > 3 * mad]",
+    "tests": "assert steady([90,45,10,11,9,10,60],2) == (10,1,[6])\nassert steady([4,4,4,9],0) == (4,0,[3])",
+    "stretch": "把预热轮数改为 0 和 1，分别比较标记结果，保留全部原始样本。",
+    "check": "不跳过时中位数为 11，MAD 为 2，标记下标 0、1、6。跳一轮时中位数为 10.5，标记 1、6。"
+  },
+  {
+    "n": 73,
+    "title": "给局部加速设一个上限",
+    "goal": "用 Amdahl 定律把算子加速倍数换算到整次请求。",
+    "why": "把原耗时设为 1，热点占 0.6，其他步骤共占 0.4。即使热点快四倍，总耗时仍有 0.4 加 0.15。这个估计假设工作量和其余路径不变，且各段串行。",
+    "fig": [
+      "原请求 100 ms",
+      "热点 60 ms",
+      "热点缩至 15 ms",
+      "全程剩 55 ms"
+    ],
+    "task": "实现 speedup(f, k)，热点占比 f 在 0 至 1 之间且不含 1，局部加速倍数 k 为正。返回实际假设下的整体加速比及局部无限快时的上限。",
+    "code": "def speedup(f, k):\n    fixed = 1 - f\n    duration = fixed + f / k\n    return 1 / duration, 1 / fixed",
+    "tests": "gain, limit = speedup(0.6, 4)\nassert abs(gain - 100/55) < 1e-9 and limit == 2.5\nassert speedup(0, 100) == (1,1)",
+    "stretch": "反推热点占比 60% 时达到整体两倍加速所需的局部倍数，再把占比改成 40%。",
+    "check": "前者至少需要六倍。后者的理论上限仅为 5/3 倍。"
+  },
+  {
+    "n": 74,
+    "title": "用配对基准识别测量偏差",
+    "goal": "从交替 AB、BA 运行的计时记录中恢复同轮时间差。",
+    "why": "连续运行同一个实现可能受预热或频率变化影响。交替顺序时要先按标签还原 A、B，再算每轮 A 减 B 的差。正差代表 B 更快，样本很少时只报告观测。",
+    "fig": [
+      "两轮顺序相反",
+      "AB 读数 8、6",
+      "BA 读数 7、8",
+      "配对收益 2、1"
+    ],
+    "task": "实现 paired(rows)，每行为顺序字符串 AB 或 BA 以及前、后两个毫秒数，至少一行。返回逐轮 A 减 B 的列表和其中位数。",
+    "code": "from statistics import median\n\ndef paired(rows):\n    deltas = []\n    for order, first, second in rows:\n        t = dict(zip(order, (first, second)))\n        deltas.append(t['A'] - t['B'])\n    return deltas, median(deltas)",
+    "tests": "assert paired([('AB',8,6), ('BA',7,8)]) == ([2,1],1.5)\nassert paired([('BA',10,8)]) == ([-2],-2)",
+    "stretch": "分别写重复计算行最大值和只算一次的 softmax，先校验结果，再交替测 10 对，报告原始记录。",
+    "check": "样例配对收益中位数为 1.5 ms。实测需有 5 对 AB 和 5 对 BA，误差达标后再比较时间。"
+  },
+  {
+    "n": 75,
+    "title": "按 Triton 程序块构造索引",
+    "goal": "模拟 program_id 与块内偏移，给最后一块生成有效掩码。",
+    "why": "一个 Triton 程序实例可以处理一整块元素。把程序编号乘块宽，再加块内偏移，就得到一组逻辑下标。块内元素与硬件线程的实际对应关系由编译器安排。",
+    "fig": [
+      "向量长 13、块宽 8",
+      "程序编号 1",
+      "下标 8 至 15",
+      "保留 8 至 12"
+    ],
+    "task": "实现 offsets(n, block, pid)，输入非负向量长度、正块宽和非负程序编号，返回该块的逻辑下标列表及等长布尔掩码。",
+    "code": "def offsets(n, block, pid):\n    start = pid * block\n    idx = list(range(start, start + block))\n    return idx, [i < n for i in idx]",
+    "tests": "assert offsets(13,8,1) == (list(range(8,16)), [True]*5+[False]*3)\nassert offsets(0,2,0) == ([0,1],[False,False])",
+    "stretch": "按向上取整计算程序数，合并各块的有效下标。对长度 0、8、9 逐一检查覆盖。",
+    "check": "三种长度分别需要 0、1、2 个程序，最后一种只有 1 个尾块元素有效。"
+  },
+  {
+    "n": 76,
+    "title": "给张量视图加上步幅",
+    "goal": "根据起点、形状和步幅从一维存储中读取矩阵小块。",
+    "why": "同一片连续存储可以按不同形状解释。若原矩阵一行有三个数，向下移动一行需跨三格。交换行列步幅就能读出转置视图，不必先搬动原数据。",
+    "fig": [
+      "两行三列改成三行两列",
+      "行列步幅 3、1",
+      "互换成 1、3",
+      "首行读取下标 0、3"
+    ],
+    "task": "实现 tile(buf, base, h, w, sr, sc)，按元素计步幅，返回 h 行 w 列的嵌套列表。允许负步幅，保证所有地址有效。",
+    "code": "def tile(buf, base, h, w, sr, sc):\n    rows = []\n    for i in range(h):\n        start = base + i * sr\n        rows.append([buf[start + j * sc] for j in range(w)])\n    return rows",
+    "tests": "assert tile(range(6),0,3,2,1,3) == [[0,3],[1,4],[2,5]]\nassert tile(range(3),2,1,3,3,-1) == [[2,1,0]]",
+    "stretch": "增加显式地址检查，并构造未检查时会悄悄读取尾元素的负地址。",
+    "check": "对长度 3、起点 0、列步幅 −1 的两列视图，第二项应报错，不能把末项 2 当作结果。"
+  },
+  {
+    "n": 77,
+    "title": "用哨兵捕获尾块误写",
+    "goal": "构造能稳定复现越界写入的最小测试夹具。",
+    "why": "在输出区两端各加一个独特的对象作哨兵，写入后检查其身份。若最后一个槽多写一次，右哨兵就会被覆盖。护栏只能发现触碰它的错误，仍需独立核对有效区内容。",
+    "fig": [
+      "输出有两格",
+      "左哨兵、0、0、右哨兵",
+      "误写逻辑下标 2",
+      "右哨兵损坏"
+    ],
+    "task": "实现 guarded(n, writes)，n 为有效长度，writes 为要写入整数 1 的逻辑下标列表，范围 −1 到 n。两端各放一格哨兵，返回两端是否完好。",
+    "code": "def guarded(n, writes):\n    mark = object()\n    buf = [mark] + [0] * n + [mark]\n    for i in writes:\n        buf[i + 1] = 1\n    return buf[0] is mark and buf[-1] is mark",
+    "tests": "assert guarded(2,[0,1]) and not guarded(2,[0,1,2])\nassert not guarded(0,[0]) and not guarded(1,[-1])",
+    "stretch": "块宽 128 时，故意省去尾块掩码，把护栏扩为 128 格，遍历长度 0、1、127、128、129。",
+    "check": "未掩码时 1、127、129 会污染右护栏，0 和 128 不会。加回掩码后五例均通过。"
+  },
+  {
+    "n": 78,
+    "title": "观察半精度的舍入台阶",
+    "goal": "用二进制半精度往返量化，分开记录输入舍入与输出舍入。",
+    "why": "FP16 在 2048 附近向上的相邻值是 2050，2049 正好在中间，按偶数舍入回 2048。先把输入量化再加，可能与先相加再量化得到不同结果。",
+    "fig": [
+      "2049 与 −2048 相加",
+      "输入量化为 2048",
+      "先舍入再加得 0",
+      "只舍入输出得 1"
+    ],
+    "task": "实现 half_add(a, b)，用 struct 的 e 格式模拟 FP16，返回（先量化两输入再相加并量化，直接相加后量化）。输入和运算结果均在可表示范围内。",
+    "code": "import struct\n\ndef half_add(a, b):\n    def half(x):\n        return struct.unpack('>e', struct.pack('>e', x))[0]\n    return half(half(a) + half(b)), half(a + b)",
+    "tests": "assert half_add(2049,-2048) == (0,1)\nassert half_add(2048,1) == (2048,2048)\nassert half_add(0.5,-0.5) == (0,0)",
+    "stretch": "枚举 2048 到 2052 的整数，与零相加后打印量化结果，再单独处理 70000.0 的溢出。",
+    "check": "量化序列为 2048、2048、2050、2052、2052。70000.0 打包时应捕获 OverflowError。"
+  },
+  {
+    "n": 79,
+    "title": "用掩码实现分块残差加法",
+    "goal": "把逻辑索引、有效加载和受保护写回拼成 CPU 参考实现。",
+    "why": "残差连接把主分支输出与跳连输入逐元素相加。最后一块只对合法位置取数，也只写回合法位置。若先读取再用条件丢弃，无效地址已经被访问。",
+    "fig": [
+      "两路输入各长 5",
+      "块宽 4",
+      "尾块仅加载下标 4",
+      "只回写一个和"
+    ],
+    "task": "实现 residual(x, skip, block)，两路等长数值列表，块宽为正整数。按块模拟掩码加载与写回，返回新列表，禁止修改输入。",
+    "code": "def residual(x, skip, block):\n    n = len(x)\n    out = [0] * n\n    for start in range(0, n, block):\n        for lane in range(block):\n            i = start + lane\n            if i < n:\n                out[i] = x[i] + skip[i]\n    return out",
+    "tests": "assert residual([1,2,3,4,5],[5,4,3,2,1],4) == [6]*5\nassert residual([],[],8) == [] and residual([-1],[1],1) == [0]",
+    "stretch": "加入非连续的 skip 视图，起点 1、步幅 2，验证读写边界并保留原输入快照。",
+    "check": "主分支 [1,2,3] 配跳连存储 [0,9,0,8,0,7] 应得 [10,10,10]，两个源列表不变。"
+  },
+  {
+    "n": 80,
+    "title": "让自动选块按形状缓存",
+    "goal": "用模拟代价搜索块宽，并验证设备和精度切换触发重新搜索。",
+    "why": "调优缓存若只看长度，同一形状在不同设备上可能误用旧配置。这里给每个块计三分、每个空槽计一分，演示搜索和缓存。真实调优还需要在目标设备上计时。",
+    "fig": [
+      "长度 65 的候选",
+      "宽 32 代价 40",
+      "宽 64 代价 69",
+      "宽 128 代价 66"
+    ],
+    "task": "实现 tune(n, device, dtype, cache)，输入正长度、设备名、精度名及可变字典。候选为 32、64、128，按 3×块数加空槽数最小选宽，平局取小。返回（块宽，是否命中）。",
+    "code": "def tune(n, device, dtype, cache):\n    key = (n, device, dtype)\n    if key in cache:\n        return cache[key], True\n    def score(w):\n        blocks = (n + w - 1) // w\n        return 3 * blocks + blocks * w - n\n    cache[key] = min([32,64,128], key=score)\n    return cache[key], False",
+    "tests": "cache = {}\nassert tune(65,'a','fp16',cache) == (32,False)\nassert tune(65,'a','fp16',cache) == (32,True)\nassert tune(65,'b','fp16',cache) == (32,False)",
+    "stretch": "把形状改为 128，轮换 fp16 与 fp32，记录首次搜索和重复访问结果。",
+    "check": "两种精度在此模型中均选 128，各自首次未命中，重复访问命中。"
+  },
+  {
+    "n": 81,
+    "title": "审计残差算子的带宽",
+    "goal": "把逻辑读写量与计时时间换算为十进制 GB/s，并标出可疑样本。",
+    "why": "每个 FP32 输出对应两次读和一次写，合计 12 字节。百万元素用时 0.1 ms，对应有效带宽 120 GB/s。有效带宽会受缓存影响，超出标称带宽时应先查计时和流量口径。",
+    "fig": [
+      "百万个 FP32 元素",
+      "读 8 MB、写 4 MB",
+      "耗时 0.0001 秒",
+      "有效带宽 120 GB/s"
+    ],
+    "task": "实现 bandwidth(n, ms, peak)，输入元素数、正毫秒数、标称 GB/s。返回逻辑 GB/s 及是否严格超过标称值。1 GB 按十亿字节计。",
+    "code": "def bandwidth(n, ms, peak):\n    total = n * 3 * 4\n    gbps = total / (ms * 1_000_000)\n    return gbps, gbps > peak",
+    "tests": "assert bandwidth(1_000_000,0.1,200) == (120,False)\nassert bandwidth(1_000_000,0.0001,200) == (120000,True)\nassert bandwidth(0,1,200) == (0,False)",
+    "stretch": "增加单元素字节数参数，同样耗时下分别算 FP16 和 FP32。再让读写数据类型不同。",
+    "check": "双路 FP16 加 FP16 输出为 60 GB/s，双路 FP16 加 FP32 输出为 80 GB/s。"
+  },
+  {
+    "n": 82,
+    "title": "画出 softmax 的中间读写",
+    "goal": "分解五个阶段的全长数组读写，估算融合可省下的逻辑流量。",
+    "why": "求最大值和求和各读一遍。减最大值、求指数、除以总和各读写一遍。若整行可放进片上存储，理想融合只需一次全局读和一次全局写。这里忽略标量、缓存与溢出回写。",
+    "fig": [
+      "每行 1024 个 FP32 数",
+      "拆分执行读 5 写 3",
+      "共 32 KiB",
+      "理想融合共 8 KiB"
+    ],
+    "task": "实现 traffic(n, size)，n 为行宽，size 为元素字节数。按五阶段分别累计完整数组读写，返回拆分执行和理想融合的逻辑字节数。",
+    "code": "def traffic(n, size):\n    stages = [(1,0), (1,1), (1,1), (1,0), (1,1)]\n    row = n * size\n    split = sum(r + w for r,w in stages) * row\n    return split, 2 * row",
+    "tests": "assert traffic(1024,4) == (32768,8192)\nassert traffic(0,2) == (0,0) and traffic(1,2) == (16,4)",
+    "stretch": "若融合版本还要把指数数组整行写回再读一次，重新估算节省比例。",
+    "check": "新增两次访问后为 16 KiB，较 32 KiB 节省 50%。流量比例不能直接当作加速比。"
+  },
+  {
+    "n": 83,
+    "title": "合并在线 softmax 的统计量",
+    "goal": "用最大值和相对指数和两个数合并不同分块，避免大分数溢出。",
+    "why": "每块保存最大值 m 和相对它计算的指数和 s。合并时选较大的 M，把旧和乘以 exp(m−M) 后再相加。这个因子把两个块的单位对齐，也避免直接求 exp(1000)。",
+    "fig": [
+      "两块各有一个相同分数",
+      "两份状态 (1000,1)",
+      "缩放因子均为 1",
+      "合并成 (1000,2)"
+    ],
+    "task": "实现 merge(a, b)，两个非空块的状态均为（有限最大值，相对指数和），返回合并后的同类二元组。",
+    "code": "from math import exp\n\ndef merge(a, b):\n    x, sx = a\n    y, sy = b\n    m = max(x, y)\n    return m, sx * exp(x - m) + sy * exp(y - m)",
+    "tests": "assert merge((1000,1),(1000,1)) == (1000,2)\nm, s = merge((1000,1),(1001,1))\nassert m == 1001 and abs(s - 1.36787944117) < 1e-10",
+    "stretch": "将 1000、999、1001 三个单元素块按两种括号顺序合并，记录两者差异。",
+    "check": "共同最大值为 1001，指数和约 1.5032147244。两种次序的差应小于 1e−12。"
+  },
+  {
+    "n": 84,
+    "title": "给分块 softmax 加掩码",
+    "goal": "让被屏蔽的分数不参与最大值或归一化，并约定空行行为。",
+    "why": "无效位置若参与求最大值，一个巨大的填充分数就可能让有效指数全部下溢。每块先过滤，再更新统计量。若整行都被遮住，本练习直接返回全零，避免除零。",
+    "fig": [
+      "分数 0、1000、0",
+      "屏蔽中间一项",
+      "有效指数和为 2",
+      "概率 0.5、0、0.5"
+    ],
+    "task": "实现 masked(scores, keep, block)，输入等长有限分数和布尔列表、正块宽。按块更新最大值与指数和，再返回原顺序概率列表。全屏蔽时返回等长全零列表。",
+    "code": "from math import exp\n\ndef masked(scores, keep, block):\n    m, total = float('-inf'), 0\n    for i in range(0, len(scores), block):\n        part = [x for x,k in zip(scores[i:i+block], keep[i:i+block]) if k]\n        if not part:\n            continue\n        new = max(m, max(part))\n        total = total * exp(m - new) + sum(exp(x - new) for x in part)\n        m = new\n    return [exp(x-m)/total if k else 0.0 for x,k in zip(scores, keep)]",
+    "tests": "assert masked([0,1000,0],[True,False,True],2) == [0.5,0,0.5]\nassert masked([1,2],[False,False],1) == [0,0]\nassert masked([],[],4) == []",
+    "stretch": "构造 129 个相同分数，块宽 128，分别只保留最后一个位置和保留全部位置。",
+    "check": "只保留末项时概率为 1。全保留时各项为 1/129，总和误差小于 1e−12。"
+  },
+  {
+    "n": 85,
+    "title": "在线累积注意力输出",
+    "goal": "在归一化统计量旁维护加权分子，计算单个查询的标量注意力。",
+    "why": "FlashAttention 的一个关键思路是分块更新归一化与输出。最大值变大时，分母和加权分子必须同时缩放。这里用一维 V 演示数学关系，省去完整概率向量。",
+    "fig": [
+      "分数均为零，V 为 1、4、7",
+      "三项权重均为 1",
+      "分子 12，分母 3",
+      "输出 4"
+    ],
+    "task": "实现 attend(scores, values, block)，输入非空等长有限分数与标量 V、正块宽。按块更新最大值、分母和加权分子，返回标量。",
+    "code": "from math import exp\n\ndef attend(scores, values, block):\n    m, den, num = float('-inf'), 0, 0\n    for i in range(0, len(scores), block):\n        part = scores[i:i+block]\n        new = max(m, max(part))\n        scale = exp(m - new)\n        weights = [exp(x - new) for x in part]\n        den = den * scale + sum(weights)\n        num = num * scale + sum(w*v for w,v in zip(weights, values[i:i+block]))\n        m = new\n    return num / den",
+    "tests": "assert attend([0,0,0],[1,4,7],2) == 4\nassert attend([-1000,1000],[3,8],1) == 8\nassert abs(attend([0,1],[1,2],1) - 1.73105857863) < 1e-10",
+    "stretch": "把 V 扩为二维向量，每个分量单独维护分子，共用同一分母。测试块宽 1、2、4。",
+    "check": "对等分的三个位置配 V 为 (1,2)、(4,5)、(7,8)，三种块宽都应给出 (4,5)。"
+  },
+  {
+    "n": 86,
+    "title": "把流量收益与驻留损失并列",
+    "goal": "找出融合后逻辑流量变少、驻留块数也变少的配置。",
+    "why": "融合让中间量留在片上，可能需要更多寄存器。每线程从 32 个增至 80 个寄存器时，即便全局流量下降，能同时驻留的块也可能从八块变成三块。两项指标需要分别记录。",
+    "fig": [
+      "每块 256 线程",
+      "65536 个寄存器",
+      "每线程从 32 到 80",
+      "驻留从 8 降到 3"
+    ],
+    "task": "实现 tradeoff(n, regs, fused)，每个 SM 受 65536 个寄存器和 2048 个线程限制，忽略其余资源。输入 FP32 行宽、每线程正寄存器数和融合标志，返回（逻辑流量字节，驻留块上限）。",
+    "code": "def tradeoff(n, regs, fused):\n    passes = 2 if fused else 8\n    blocks = min(2048 // 256, 65536 // (256 * regs))\n    return n * 4 * passes, blocks",
+    "tests": "assert tradeoff(1024,32,False) == (32768,8)\nassert tradeoff(1024,80,True) == (8192,3)\nassert tradeoff(1024,257,True)[1] == 0",
+    "stretch": "在融合路径中加入每块 24 KiB、每个 SM 共 64 KiB 的共享内存限制，再比较 32 与 80 个寄存器。",
+    "check": "两种配置都最多驻留 2 块。仅靠这个估算无法判定运行时间。"
+  },
+  {
+    "n": 87,
+    "title": "按形状选择融合路径",
+    "goal": "给算子路由加上空行、数据类型和行宽边界检查。",
+    "why": "单块处理小行比较直接，宽行可分块归约。分派器需要先排除全屏蔽行，再核对支持的精度和宽度。把阈值显式写进测试，才能发现边界被改错。",
+    "fig": [
+      "课程用模拟阈值",
+      "有有效元素",
+      "支持 fp16、fp32",
+      "129 列进入分块"
+    ],
+    "task": "实现 route(keep, dtype)，布尔列表全假或为空时返回 zero。其余仅 fp16、fp32 走优化，宽度至 128 返回 single，129 至 1024 返回 tiled，其余返回 ref。",
+    "code": "def route(keep, dtype):\n    if not any(keep):\n        return 'zero'\n    if dtype not in ('fp16','fp32') or len(keep) > 1024:\n        return 'ref'\n    return 'single' if len(keep) <= 128 else 'tiled'",
+    "tests": "paths = [route([True]*n,'fp16') for n in (128,129,1024,1025)]\nassert paths == ['single','tiled','tiled','ref']\nassert route([],'fp32') == 'zero' and route([True],'int8') == 'ref'",
+    "stretch": "复用 D084 的计算，单块路径用整行，分块路径用宽 128，再用相同输入强制两条路径各跑一次。",
+    "check": "对 129 个相同有效分数，两条路径最大绝对误差小于 1e−12，并且正常路由应选 tiled。"
+  },
+  {
+    "n": 88,
+    "title": "用变形测试抓住错位的值",
+    "goal": "在无因果掩码时验证分数与 V 同步重排的不变性，构造错位反例。",
+    "why": "注意力加权和只关心每个分数与对应值的配对。两者一起倒序时输出不变，仅倒序分数就可能把较高权重给错对象。等分样例无法发现这个错误。",
+    "fig": [
+      "分数 0、1，V 为 0、1",
+      "原结果约 0.731",
+      "同步倒序仍为 0.731",
+      "只倒分数约 0.269"
+    ],
+    "task": "实现 permute(scores, values)，输入非空等长有限分数和一维值列表，用稳定指数计算，返回原始、同步倒序、仅分数倒序的三个加权平均数。",
+    "code": "from math import exp\n\ndef permute(scores, values):\n    def calc(s, v):\n        m = max(s)\n        w = [exp(x - m) for x in s]\n        return sum(a*b for a,b in zip(w,v)) / sum(w)\n    return calc(scores,values), calc(scores[::-1],values[::-1]), calc(scores[::-1],values)",
+    "tests": "a,b,c = permute([0,1],[0,1])\nassert abs(a-b) < 1e-12 and abs(a-c) > 0.46\nassert permute([0,0],[2,6]) == (4,4,4)",
+    "stretch": "让每个分数加 1000 后重跑，再将反例缩到只剩一个值，解释哪条性质仍成立。",
+    "check": "整体平移后原值与同步倒序结果的差小于 1e−12。单元素无法发现错位，最短反例需要两项。"
+  },
+  {
+    "n": 89,
+    "title": "给算子基准加正确性门槛",
+    "goal": "在计时前拦截长度错误、非有限值和超差候选，区分精度容差。",
+    "why": "恒零实现会通过全屏蔽行，却在有效行上暴露问题。基准套件应混合普通、极端和全屏蔽输入，并检查返回长度。只有所有用例通过，才让计时函数接触候选。",
+    "fig": [
+      "每个候选依次检查",
+      "形状和有限值",
+      "最大绝对误差",
+      "全部通过才计时"
+    ],
+    "task": "实现 qualify(fn, cases, dtype, bench)，fn 接收分数与掩码并返回列表。cases 为（分数，掩码，参考概率）列表。fp16 和 fp32 的绝对容差取 1e−3、1e−6。失败返回 None，成功返回 bench(fn)。",
+    "code": "from math import isfinite\n\ndef qualify(fn, cases, dtype, bench):\n    tol = {'fp16':1e-3, 'fp32':1e-6}[dtype]\n    for xs, mask, ref in cases:\n        got = fn(xs, mask)\n        if len(got) != len(ref):\n            return None\n        if any(not isfinite(y) or abs(y-z) > tol for y,z in zip(got, ref)):\n            return None\n    return bench(fn)",
+    "tests": "cases = [([1],[False],[0]), ([0,0],[True,True],[0.5,0.5])]\ncalls = []\nbench = lambda fn: calls.append(fn) or 7\nassert qualify(lambda x,k: [0]*len(x),cases,'fp32',bench) is None and not calls\nassert qualify(lambda x,k: [0] if not any(k) else [0.5,0.5],cases,'fp32',bench) == 7\nassert qualify(lambda x,k: [float('nan')]*len(x),cases,'fp16',bench) is None\nassert len(calls) == 1",
+    "stretch": "接入 D084，加入长度为 129 的尾块用例，再给某一项人为加 0.0005。两档容差各跑一次。",
+    "check": "该误差在 fp16 教学容差内，在 fp32 下应拒绝计时。记录第一个失败位置与输入。"
+  },
+  {
+    "n": 90,
+    "title": "交付可复跑的算子对照报告",
+    "goal": "将正确性、配对计时、输入形状和来源写成可重读的 JSON 报告。",
+    "why": "同一个数字可能来自 CPU 时钟、模拟数据或设备事件。保存原始配对读数和环境版本，才能分辨来源并复算加速比。误差超标的候选只保留失败证据，不能进入性能排名。",
+    "fig": [
+      "验收报告的三步",
+      "核对来源和误差",
+      "保存逐轮微秒数",
+      "仅合格实测列加速比"
+    ],
+    "task": "实现 report(meta, pairs, error)，meta 含 source（cpu、gpu 或 sim）、version、shape、dtype、tol。pairs 是耗时对（基线，候选）的列表，单位为正微秒，合格实测必须非空，模拟或超差未计时可用空列表，error 为非负有限最大绝对误差。返回 JSON 字符串，含 meta、pairs、error、ok，仅合格实测添加 speedup，取逐对比值的中位数。",
+    "code": "import json\nfrom statistics import median\n\ndef report(meta, pairs, error):\n    ok = error <= meta['tol']\n    data = dict(meta=meta, pairs=pairs, error=error, ok=ok)\n    if ok and meta['source'] in ('cpu', 'gpu'):\n        data['speedup'] = median(a/b for a,b in pairs)\n    return json.dumps(data, sort_keys=True, allow_nan=False)",
+    "tests": "import json\nenv = dict(source='cpu',version='demo-1',shape=[1,129],dtype='fp32',tol=1e-6)\npairs = [(10,5),(9,3),(10,10)]\nassert json.loads(report(env,pairs,0))['speedup'] == 2\nassert 'speedup' not in json.loads(report(dict(env,source='sim'),pairs,0))\nbad = json.loads(report(env,[],0.1))\nassert not bad['ok'] and 'speedup' not in bad",
+    "stretch": "把 D084 和 D089 接成 CPU 实验，测宽度 128、129 和全屏蔽行，保存参数、种子、断言与报告，并让第二次运行重算每个中位数。",
+    "check": "示范计时对的比值依次为 2、3、1，中位数为 2。自己的三份报告应可复算，模拟结果和失败项均无加速比。"
+  }
+]

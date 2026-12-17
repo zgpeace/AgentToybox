@@ -1,0 +1,11 @@
+{
+  "base": "import torch, transformers\nprint(\"torch\", torch.__version__, \"transformers\", transformers.__version__)\nfrom transformers import GPT2Config, GPT2LMHeadModel\ntorch.manual_seed(42)\ncfg = GPT2Config(vocab_size=8, n_positions=64, n_embd=16,\n                 n_head=2, n_layer=1, bos_token_id=1, eos_token_id=6, pad_token_id=0)\nmodel = GPT2LMHeadModel(cfg).eval()\ntokens = torch.tensor([[1,2,4]])\nwith torch.no_grad():\n    out = model(tokens, use_cache=True)\n    probs = out.logits[0,-1].softmax(-1)\nassert out.logits.shape == (1,3,8)\nprint(\"下一词分布\",probs.tolist())\n",
+  "extras": [
+    "# 对照词表和随机模型的选择\nprint('贪心 ID', int(probs.argmax()), '概率和', float(probs.sum()))",
+    "# 带缓存的一步解码与完整前向应一致\nwith torch.no_grad():\n    step=model(torch.tensor([[3]]),past_key_values=out.past_key_values).logits[:,-1]\n    full=model(torch.tensor([[1,2,4,3]])).logits[:,-1]\ntorch.testing.assert_close(step,full,atol=1e-5,rtol=1e-4)",
+    "# 在 CPU 上查看前向算子的耗时\nwith torch.profiler.profile(activities=[torch.profiler.ProfilerActivity.CPU]) as prof:\n    with torch.no_grad():\n        model(tokens)\nprint(prof.key_averages().table(sort_by=\"self_cpu_time_total\",row_limit=5))",
+    "# 观察反向梯度，复制权重快照\nloss=model(tokens,labels=tokens).loss\nloss.backward()\nstate={k:v.detach().clone() for k,v in model.state_dict().items()}\nprint(len(state),model.transformer.wte.weight.grad.norm().item())",
+    "# 同一提示的四个采样、行为概率与组内优势\nactions=torch.multinomial(probs,4,replacement=True)\nreward=(actions%2==0).float()\nadv=(reward-reward.mean())/reward.std(unbiased=False).clamp_min(1e-6)\nprint(actions,probs[actions].log(),adv)",
+    "# 离线保存和加载，在同一份输入上验证响应一致性\nfrom tempfile import TemporaryDirectory\nwith TemporaryDirectory() as folder:\n    model.save_pretrained(folder)\n    restored=GPT2LMHeadModel.from_pretrained(folder,local_files_only=True).eval()\n    with torch.no_grad():\n        torch.testing.assert_close(restored(tokens).logits,out.logits)"
+  ]
+}

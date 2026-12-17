@@ -1,0 +1,539 @@
+[
+  {
+    "n": 91,
+    "title": "把训练样本分给各个 rank",
+    "goal": "用全局进程编号切分数据，找出不同进程最后一步的样本数差异。",
+    "why": "每台机器上的本地编号可能从零重新开始，用它切分全局数据会让两台机器读到同一批样本。全局 rank 为 r 的进程从 r 开始，每次跨过 world_size 个位置。",
+    "fig": [
+      "11 个样本如何分给 3 个进程",
+      "生成 ID 0 至 10",
+      "按 ID 除 3 的余数分组",
+      "各得 4、4、3 条"
+    ],
+    "task": "写 shard(n, world, rank)，返回分到的样本 ID 列表。n 为非负整数，world 为正整数，非法 rank 抛 ValueError。",
+    "code": "def shard(n, world, rank):\n    if not 0 <= rank < world:\n        raise ValueError(\"rank\")\n    return list(range(rank, n, world))",
+    "tests": "assert shard(11,3,1) == [1,4,7,10]\nassert shard(2,3,2) == []\nassert sorted(x for r in range(3) for x in shard(11,3,r)) == list(range(11))",
+    "stretch": "加入补齐模式，让 3 端等长，从序列开头循环取补位样本。统计重复 ID。",
+    "check": "原方案覆盖 11 个不同 ID，补齐后共读 12 条，ID 0 出现两次。"
+  },
+  {
+    "n": 92,
+    "title": "在独立进程中读写权重",
+    "goal": "用标准输入输出传递 JSON，验证父进程和子进程的参数互相隔离。",
+    "why": "普通进程各有自己的地址空间。父进程发给两个子进程相同的权重，子进程修改解码后的列表，再显式发回结果，父进程才能看到这次更新。",
+    "fig": [
+      "同一初值的两次独立更新",
+      "父进程权重 2",
+      "两端分别加 1、2",
+      "返回 3 和 4",
+      "父进程仍为 2"
+    ],
+    "task": "实现 workers(weights)，将整数列表分别发给两个独立 Python 子进程，逐项加 1 和 2，按顺序返回两份结果。限制每次 5 秒。需要允许启动本机 Python。",
+    "code": "import json, subprocess, sys\n\ndef workers(weights):\n    src = \"import json,sys; w,k=json.load(sys.stdin); print(json.dumps([x+k for x in w]))\"\n    outputs = []\n    for k in (1, 2):\n        result = subprocess.run([sys.executable, \"-I\", \"-c\", src],\n            input=json.dumps([weights, k]), text=True, capture_output=True,\n            timeout=5, check=True)\n        outputs.append(json.loads(result.stdout))\n    return outputs",
+    "tests": "w = [2]\nassert workers(w) == [[3],[4]]\nassert w == [2]\nassert workers([]) == [[],[]]",
+    "stretch": "让第二个进程遇到空列表时以退出码 2 退出，用 CalledProcessError 捕获并记录对应编号。",
+    "check": "正常输入得到两份独立结果，原列表为 [2]。异常测试能定位第二个进程及退出码 2。"
+  },
+  {
+    "n": 93,
+    "title": "启动前核验进程组",
+    "goal": "构造一个既能查出重复 rank 又能识别模型配置不一致的校验器。",
+    "why": "通信前要让所有成员对本次运行及张量规格达成一致。即使收到两条登记，也可能是同一个 rank 在重试，因此要同时检查总条数和编号集合。",
+    "fig": [
+      "启动协商",
+      "收集两条登记",
+      "核对成员 0、1",
+      "核对运行与模型配置",
+      "准许启动"
+    ],
+    "task": "实现 ready(rows, world)。rows 中每项为 (rank, 声明总数, 运行名, 形状元组, 类型名)，world 为正整数。恰好每端一条且总数与配置一致才返回 True。",
+    "code": "def ready(rows, world):\n    if len(rows) != world or {r[0] for r in rows} != set(range(world)):\n        return False\n    spec = rows[0][1:]\n    return spec[0] == world and all(r[1:] == spec for r in rows)",
+    "tests": "a = (0,2,\"run\",(4,8),\"fp32\")\nb = (1,2,\"run\",(4,8),\"fp32\")\nassert ready([b,a],2)\nassert not ready([a,a],2)\nassert not ready([a,b[:-1]+(\"bf16\",)],2)\nassert not ready([a],2)",
+    "stretch": "把布尔值改成诊断信息，分别报告缺失编号和重复编号。",
+    "check": "输入两个 rank 0 时应同时报告重复 0、缺失 1。只改类型时应报告规格冲突。"
+  },
+  {
+    "n": 94,
+    "title": "按轮次释放同步屏障",
+    "goal": "模拟 barrier，验证迟到和重复事件均不会提前放行。",
+    "why": "屏障等待本轮所有不同成员到齐。单纯递增计数器会把一次重传算成两个人，所以每轮要记录成员集合，并在轮次推进后清掉旧集合。",
+    "fig": [
+      "谁能让第 0 轮结束",
+      "成员 0 报到",
+      "成员 0 重试",
+      "成员 1 报到",
+      "进入第 1 轮"
+    ],
+    "task": "写 barrier(events, world)，按到达顺序处理 (rank, step)。从第 0 轮开始，只接收本轮合法成员，到齐便进下一轮，返回已完成轮数。提前事件按丢弃处理。",
+    "code": "def barrier(events, world):\n    step, seen = 0, set()\n    for rank, s in events:\n        if s == step and 0 <= rank < world:\n            seen.add(rank)\n            if len(seen) == world:\n                step += 1\n                seen.clear()\n    return step",
+    "tests": "assert barrier([(0,0),(0,0)],2) == 0\nassert barrier([(0,0),(1,0),(1,0),(0,1)],2) == 1\nassert barrier([(0,0),(1,0),(1,1),(0,1)],2) == 2",
+    "stretch": "仅缓存超前一轮的事件，等本轮完成再消费它们。",
+    "check": "对 (0,0)、(0,1)、(1,0)、(1,1)，丢弃方案完成 1 轮，缓存方案完成 2 轮。"
+  },
+  {
+    "n": 95,
+    "title": "从退出事件诊断超时",
+    "goal": "在时间线里找出首个失败进程，并区分进程报错和超期未返回。",
+    "why": "当一端崩溃，其余进程可能仍在等待通信，最后只留下超时日志。先按统一观测时间排序，优先报告截止前发生的第一次失败，可以避免把后续超时误当根因。",
+    "fig": [
+      "监督进程看到的时间线",
+      "0 ms 启动",
+      "12 ms 成员 1 失败",
+      "30 ms 截止",
+      "报告最早失败"
+    ],
+    "task": "模拟 watch(events, world, limit)。事件为 (毫秒, rank, 退出码)，各合法 rank 至多一条。含截止时刻，遇到非零码返回 (\"error\", rank)，否则返回 (\"timeout\", 缺失编号列表) 或 (\"ok\", [])。同刻按 rank 升序。",
+    "code": "def watch(events, world, limit):\n    pending = set(range(world))\n    for t, r, status in sorted(events):\n        if t > limit:\n            break\n        if status:\n            return (\"error\", r)\n        pending.discard(r)\n    return (\"timeout\" if pending else \"ok\", sorted(pending))",
+    "tests": "assert watch([(40,0,0),(12,1,2)],2,30) == (\"error\",1)\nassert watch([(31,0,2),(30,1,0)],2,30) == (\"timeout\",[0])\nassert watch([(30,0,0)],1,30) == (\"ok\",[])",
+    "stretch": "复用 D092 的子进程，主动抛出一次异常，将返回码转换成监控事件。",
+    "check": "保留首个失败 rank、非零退出码和发生时间。31 ms 的错误不能覆盖 30 ms 时的超时判定。"
+  },
+  {
+    "n": 96,
+    "title": "逐步计算慢进程的代价",
+    "goal": "从各端耗时矩阵算出同步总时长和每端累计等待。",
+    "why": "每步末尾都有屏障时，大家都要等该步最慢的一端。如果慢端轮流出现，先把每个进程的耗时相加再取最大值就会低估总时长。这里忽略通信成本。",
+    "fig": [
+      "两端的三次同步",
+      "每步最大 8、9、8 ms",
+      "总时长 25 ms",
+      "两端等待 12、7 ms"
+    ],
+    "task": "实现 stalls(rows)，每行是一个进程的各步耗时，单位 ms。输入非空，步数一致。返回 (同步总时长, 各端等待列表)。",
+    "code": "def stalls(rows):\n    durations = [max(step) for step in zip(*rows, strict=True)]\n    total = sum(durations)\n    return total, [total - sum(row) for row in rows]",
+    "tests": "assert stalls([[2,9,2],[8,2,8]]) == (25,[12,7])\nassert stalls([[],[]]) == (0,[0,0])\nassert stalls([[1,2]]) == (3,[0])",
+    "stretch": "增加每两步同步一次的模式，最后不足两步仍要同步。",
+    "check": "同一输入两步一同步需 19 ms，比原来减少 6 ms。注明这只是调度上限分析，训练算法可能随之改变。"
+  },
+  {
+    "n": 97,
+    "title": "定位第一次失步",
+    "goal": "依据逻辑步号合并各端轨迹，识别最早缺失的成员。",
+    "why": "两台主机的时钟可能有固定偏移，跨机比较时间戳不一定能推断先后。将成功记录投影到逻辑步号，逐步检查成员集合，就能定位最后一个连续完整步。",
+    "fig": [
+      "轨迹拼接",
+      "剥离本地时间戳",
+      "按步号对齐两端",
+      "第 2 步缺成员 1",
+      "最后共同步为 1"
+    ],
+    "task": "写 trace_gap(logs, steps)，logs 为每端的 (步号, 本地时间) 列表。预期步号为 0 到 steps−1，返回 (最后连续完整步, 首个缺步的成员列表)，尚无完整步返回 −1。",
+    "code": "def trace_gap(logs, steps):\n    done = [{s for s, _ in log} for log in logs]\n    for s in range(steps):\n        missing = [r for r, seen in enumerate(done) if s not in seen]\n        if missing:\n            return s - 1, missing\n    return steps - 1, []",
+    "tests": "assert trace_gap([[(0,100),(1,120),(2,140)],[(0,1),(1,2)]],3) == (1,[1])\nassert trace_gap([[],[]],1) == (-1,[0,1])\nassert trace_gap([[(0,2)],[(0,9)]],1) == (0,[])",
+    "stretch": "加入 run_id，打乱重启前后两次实验的事件，再按 run_id 分别检测。",
+    "check": "让旧运行补齐新运行缺失的第 2 步。隔离后新运行仍只共同完成到第 1 步。"
+  },
+  {
+    "n": 98,
+    "title": "广播同一组初始参数",
+    "goal": "用独立副本模拟 broadcast，并证明任意接收端的修改不会影响其他进程。",
+    "why": "广播由一个指定的源进程提供数据，其他成员用相同内容更新本地缓冲区。用 Python 列表模拟时，如果把同一对象重复引用，进程间就会出现并不存在的共享写入。",
+    "fig": [
+      "从成员 1 广播",
+      "源参数为 1、2",
+      "复制到三端",
+      "只改成员 0 的首项",
+      "源端仍为 1、2"
+    ],
+    "task": "实现 broadcast(rows, root)，rows 中源端是数字列表，其他端可为 None。返回各端独立副本，源编号无效或源数据缺失时抛 ValueError。",
+    "code": "def broadcast(rows, root):\n    if not 0 <= root < len(rows) or rows[root] is None:\n        raise ValueError(\"missing source\")\n    return [rows[root].copy() for _ in rows]",
+    "tests": "w = [1,2]\ncopies = broadcast([None,w,None],1)\nassert copies == [[1,2],[1,2],[1,2]]\ncopies[0][0] = 9\nassert copies[1] == copies[2] == w == [1,2]\nassert broadcast([[]],0) == [[]]",
+    "stretch": "把权重改成嵌套矩阵，先复现浅拷贝的错误，再修复它。",
+    "check": "修改副本的第一个元素后，源矩阵和其余副本保持不变。"
+  },
+  {
+    "n": 99,
+    "title": "按坐标做 All-Reduce",
+    "goal": "实现全归约的求和和平均模式，并在形状不匹配时中止。",
+    "why": "All-Reduce 先把各端相同坐标的数据合并，再让所有成员得到相同结果。底层求和为 6 和 10，若上层需要均值，只需除一次进程总数。",
+    "fig": [
+      "两个梯度向量",
+      "输入 [1,3] 与 [5,7]",
+      "求和 [6,10]",
+      "平均 [3,5]",
+      "复制到两端"
+    ],
+    "task": "写 all_reduce(grads, mean=False)，输入非空的等长数字向量列表。按列求和或求均值，返回每端独立的结果。长度不等时抛 ValueError。",
+    "code": "def all_reduce(grads, mean=False):\n    scale = len(grads) if mean else 1\n    totals = [sum(col) / scale for col in zip(*grads, strict=True)]\n    return [totals.copy() for _ in grads]",
+    "tests": "g = [[1,3],[5,7]]\nassert all_reduce(g) == [[6,10],[6,10]]\nassert all_reduce(g,True) == [[3,5],[3,5]]\nassert all_reduce([[]]) == [[]]",
+    "stretch": "模拟调用方再除一次进程总数，记录错误的梯度和参数更新幅度。",
+    "check": "错误均值为 [1.5,2.5]，同学习率下更新幅度缩小一半。"
+  },
+  {
+    "n": 100,
+    "title": "修正不等批次的梯度",
+    "goal": "按有效样本数加权，使多端梯度与拼接后的全批梯度一致。",
+    "why": "局部均值代表的样本量可能不同。三条样本的均值是 2，另一条是 10，直接平均会得到 6。先把每端还原成总和再按四条样本归一，正确结果为 4。",
+    "fig": [
+      "不等长批次",
+      "均值 2、10",
+      "乘以样本数 3、1",
+      "梯度总和 16",
+      "全局均值 4"
+    ],
+    "task": "写 weighted(parts)，每项为 (局部梯度均值, 非负样本数)，零样本的均值可为 None，全空返回 None。",
+    "code": "def weighted(parts):\n    count = sum(n for _, n in parts)\n    if not count:\n        return None\n    return sum(g*n for g, n in parts if n) / count",
+    "tests": "assert weighted([(2,3),(10,1)]) == 4\nassert weighted([(None,0),(10,1)]) == 10\nassert weighted([]) is None",
+    "stretch": "扩展成按有效 token 加权，把 padding 排除在分母之外。",
+    "check": "让两端有效 token 数变为 1 和 3，均值仍为 2 和 10，全局结果应变为 8。"
+  },
+  {
+    "n": 101,
+    "title": "拆开归约与分片收集",
+    "goal": "用 Reduce-Scatter 和 All-Gather 的数学等价步骤重建归约和。",
+    "why": "Reduce-Scatter 让每个进程只保留一段归约结果。随后按 rank 顺序拼回各段即可还原全向量。本例采用等宽分片，尾部补零，收集结束后再裁掉填充。",
+    "fig": [
+      "五个元素分给两端",
+      "补到 6 个位置",
+      "每端保留 3 个和",
+      "收集为 6 项",
+      "裁回 5 项"
+    ],
+    "task": "实现 scatter_gather(rows)，输入非空等长向量列表，返回 (等宽补零的求和分片列表, 去填充的完整和)。用集中计算模拟数据布局。",
+    "code": "def scatter_gather(rows):\n    p, n = len(rows), len(rows[0])\n    width = (n+p-1)//p\n    sums = [sum(c) for c in zip(*rows, strict=True)] + [0]*(width*p-n)\n    pieces = [sums[r*width:(r+1)*width] for r in range(p)]\n    return pieces, [x for part in pieces for x in part][:n]",
+    "tests": "assert scatter_gather([[1,2,3],[3,2,1]]) == ([[4,4],[4,0]],[4,4,4])\nassert scatter_gather([[1],[2],[3]]) == ([[6],[0],[0]],[6])",
+    "stretch": "增加每片有效长度元数据，让拼接函数无需知道原向量长度。",
+    "check": "输入两端各五个元素时有效长度为 [3,2]，拼接结果与 D099 的求和向量相同。"
+  },
+  {
+    "n": 102,
+    "title": "核算环形全归约流量",
+    "goal": "推导环形 All-Reduce 的每端发送量和启动轮数。",
+    "why": "假设每端有 S 字节，均分给 P 个成员。归约分发和收集各需 P−1 轮，每轮每端发送 S/P 字节。每端发送量不包括接收量，汇总全组还要乘 P。",
+    "fig": [
+      "四端环形通信",
+      "每端持有 4 KiB",
+      "归约发送 3 KiB",
+      "收集发送 3 KiB",
+      "全组发出 24 KiB"
+    ],
+    "task": "实现 ring(size, p)，参数为每端非负字节数和正进程数。要求等分，否则抛 ValueError。返回 (总轮数, 每端发送字节, 全组发送字节)。",
+    "code": "def ring(size, p):\n    if size % p:\n        raise ValueError(\"unequal chunks\")\n    rounds = 2 * (p-1)\n    sent = rounds * (size//p)\n    return rounds, sent, p*sent",
+    "tests": "assert ring(4096,4) == (6,6144,24576)\nassert ring(4096,1) == (0,0,0)\nassert ring(0,2) == (2,0,0)",
+    "stretch": "增加每轮启动 2 微秒、链路每微秒传 1024 字节的理想串行计时模型。",
+    "check": "四端 4 KiB 的估算为 18 微秒，注明忽略链路争用和协议开销。"
+  },
+  {
+    "n": 103,
+    "title": "寻找合适的梯度桶大小",
+    "goal": "模拟反向计算与通信重叠，找出未被计算掩盖的通信时间。",
+    "why": "小桶可以早发，但每桶都要支付启动时间。大桶启动次数少，却必须等到最后一层就绪。把每个桶的发起时刻设为它的就绪时刻和链路空闲时刻中较晚的一个。",
+    "fig": [
+      "每桶两层的时间线",
+      "第 1 桶在 4 ms 就绪",
+      "7 ms 发完",
+      "第 2 桶在 8 ms 就绪",
+      "11 ms 发完"
+    ],
+    "task": "写 exposed(times, k)，times 为非递减的梯度就绪毫秒列表，每层 1 MB，每桶至多 k 层。通信串行，每桶 1 ms 加每 MB 1 ms。返回最后一层就绪后的剩余通信毫秒数，空列表返回零。",
+    "code": "def exposed(times, k):\n    end = 0\n    for i in range(0, len(times), k):\n        group = times[i:i+k]\n        end = max(end, group[-1]) + 1 + len(group)\n    return end-times[-1] if times else 0",
+    "tests": "assert [exposed([2,4,6,8],k) for k in (1,2,4)] == [2,3,5]\nassert exposed([],1) == 0\nassert exposed([1,2,3],2) == 4",
+    "stretch": "将每桶启动开销提高到 5 ms，保持其余输入不变，再搜索最优桶大小。",
+    "check": "原先每桶一层最佳。新条件下每桶 1、2、4 层的剩余通信分别为 18、10、9 ms。"
+  },
+  {
+    "n": 104,
+    "title": "在通信前找出次序冲突",
+    "goal": "静态比对多个 rank 的集合通信计划，定位首次不一致的序号。",
+    "why": "同一进程组内的成员必须按兼容次序调用集合通信。若一个成员准备归约、另一个却进入屏障，任务可能卡住。先检查操作标签和规格，可以在真正通信之前发现问题。",
+    "fig": [
+      "两端计划核对",
+      "第 0 项均广播",
+      "第 1 项归约与屏障",
+      "报告位置 1",
+      "暂停启动"
+    ],
+    "task": "写 conflict(plans)，每端为操作标签序列，字符串标签编码操作名和规格。按零基位置返回首个不一致的 (位置, 各端标签元组)，缺项用 None，全部一致返回 None。",
+    "code": "from itertools import zip_longest\n\ndef conflict(plans):\n    for i, ops in enumerate(zip_longest(*plans)):\n        if len(set(ops)) > 1:\n            return i, ops\n    return None",
+    "tests": "assert conflict([[\"B\",\"R\"],[\"B\",\"S\"]]) == (1,(\"R\",\"S\"))\nassert conflict([[\"B\"],[]]) == (0,(\"B\",None))\nassert conflict([[\"B\"],[\"B\"]]) is None",
+    "stretch": "让标签包含进程组 ID、数据类型与元素数，测试同名归约但长度不同的情况。",
+    "check": "两端首项分别为 g0:sum:f32:8 与 g0:sum:f32:4 时，报告冲突位置 0。"
+  },
+  {
+    "n": 105,
+    "title": "先建立单机数值基线",
+    "goal": "推导标量线性模型的均方误差梯度，用中心差分复核。",
+    "why": "设预测为 wx，目标为 2x。每条样本的平方误差对 w 的导数是 2(wx−2x)x。用一台机器算出可信的第一步，才能判断后面分布式更新里的缩放是否正确。",
+    "fig": [
+      "四条样本的第一步",
+      "初值 w 为 0",
+      "平均平方误差 30",
+      "平均梯度 −30",
+      "按 0.01 更新到 0.3"
+    ],
+    "task": "写 baseline(w, xs)，xs 是非空数值列表，标签固定为 2x。返回 (平均平方误差, 平均梯度)，不能修改权重。",
+    "code": "def baseline(w, xs):\n    errors = [(w-2)*x for x in xs]\n    loss = sum(e*e for e in errors)/len(xs)\n    grad = sum(2*e*x for e,x in zip(errors,xs))/len(xs)\n    return loss, grad",
+    "tests": "assert baseline(0,[1,2,3,4]) == (30,-30)\nassert baseline(2,[5]) == (0,0)\nassert baseline(9,[0]) == (0,0)",
+    "stretch": "在 w=0 两侧各偏移 0.0001，计算两次损失之差除以总间距，再做 10 步梯度下降。",
+    "check": "数值梯度与 −30 的绝对差小于 1e−7，学习率 0.01 下第 10 步权重约为 1.606251。"
+  },
+  {
+    "n": 106,
+    "title": "从局部梯度还原 DDP 更新",
+    "goal": "在不等长分片上模拟一次按样本加权的同步训练，并与单机对齐。",
+    "why": "每个数据并行副本从相同权重出发。等长分片可以直接平均各端的均值。不等长时需要先按样本数修正权重。本题显式归约梯度和与计数，避免把默认的进程平均误当样本平均。",
+    "fig": [
+      "两端同步更新",
+      "样本 [1,3] 和 [2,4]",
+      "局部梯度和 −40、−80",
+      "全局梯度 −30",
+      "两端同步到 0.3"
+    ],
+    "task": "实现 sync_step(w, parts, lr)，parts 为各端 x 列表，目标 2x。每端先算梯度和与样本数，按全局样本数归一，返回各端的新权重列表。全空则保持原值。",
+    "code": "def sync_step(w, parts, lr):\n    local = [(sum(2*(w-2)*x*x for x in xs),len(xs)) for xs in parts]\n    total = sum(n for _,n in local)\n    grad = sum(s for s,_ in local)/total if total else 0\n    return [w-lr*grad for _ in parts]",
+    "tests": "assert sync_step(0,[[1,3],[2,4]],0.01) == [0.3,0.3]\nassert sync_step(0,[[1],[2,3,4]],0.01) == [0.3,0.3]\nassert sync_step(1,[[],[]],0.01) == [1,1]",
+    "stretch": "连续同步 10 次，对照 D105，再故意把已归一的梯度多除一次进程数。",
+    "check": "正常轨迹逐步误差小于 1e−10。错误版从第一步就得到 0.15。"
+  },
+  {
+    "n": 107,
+    "title": "累积微批后再同步",
+    "goal": "正确处理末尾不足一个累积窗口的梯度，统计同步次数。",
+    "why": "若一个权重更新窗口包含多个微批，先累积每批梯度和，窗口末尾才跨进程同步。最后一批可能较短，归一化时必须使用该窗口的实际样本总数。",
+    "fig": [
+      "三个微批每两批同步",
+      "梯度和为 6、10、8",
+      "前两批共 4 条",
+      "首轮平均为 4",
+      "尾批 1 条平均为 8"
+    ],
+    "task": "实现 accumulate(micros, k)，每项是同一窗口权重下的 (梯度和, 样本数)，按连续 k 项归一，保留尾窗，跳过总样本数为零的窗口。返回每次有效更新的梯度列表。",
+    "code": "def accumulate(micros, k):\n    grads = []\n    for i in range(0,len(micros),k):\n        window = micros[i:i+k]\n        count = sum(n for _,n in window)\n        if count:\n            grads.append(sum(g for g,_ in window)/count)\n    return grads",
+    "tests": "assert accumulate([(6,3),(10,1),(8,1)],2) == [4,8]\nassert accumulate([(0,0)],1) == []\nassert accumulate([(8,2)],8) == [4]",
+    "stretch": "为各微批加上权重版本号，若同一窗口混入两个版本就拒绝更新。",
+    "check": "三个微批归为两次有效更新，若前两批版本不同，应在首次归约前报告错误。"
+  },
+  {
+    "n": 108,
+    "title": "同步之后再裁剪梯度",
+    "goal": "实现基于 L2 范数的裁剪，解释先裁剪再平均会怎样改变更新。",
+    "why": "裁剪是非线性操作。两个副本的梯度为 [6,0] 和 [0,8]，平均后为 [3,4]，长度为 5。若上限为 2.5，就等比例缩小两维，从而保留聚合后的方向。",
+    "fig": [
+      "全局裁剪",
+      "平均向量 [3,4]",
+      "L2 范数 5",
+      "缩放因子 0.5",
+      "结果 [1.5,2]"
+    ],
+    "task": "写 clip_mean(rows, limit)，输入非空等长梯度向量列表和非负上限，先平均再按 L2 范数裁剪，返回向量。零向量不能出现除零。",
+    "code": "from math import hypot\n\ndef clip_mean(rows, limit):\n    avg = [sum(col)/len(rows) for col in zip(*rows,strict=True)]\n    norm = hypot(*avg)\n    factor = limit/norm if norm > limit else 1\n    return [x*factor for x in avg]",
+    "tests": "assert clip_mean([[6,0],[0,8]],2.5) == [1.5,2]\nassert clip_mean([[0,0]],0) == [0,0]\nassert clip_mean([[1,2]],3) == [1,2]",
+    "stretch": "逐端裁剪后再取平均，与先平均方案比较两维的比值。",
+    "check": "先局部裁剪得到 [1.25,1.25]，两维比为 1。先全局平均再裁剪的比为 0.75。"
+  },
+  {
+    "n": 109,
+    "title": "混合精度下统一跳步",
+    "goal": "在任一进程产生非有限梯度时同步跳过更新，保护动量和步数。",
+    "why": "损失缩放可以让小梯度更容易表示，但也可能引发溢出。若只有一端跳过优化器更新，副本就会逐步分离。本题模拟全局失败标志，按约定减半缩放因子。",
+    "fig": [
+      "一次异常更新",
+      "缩放因子 1024",
+      "一端出现无穷大",
+      "全组跳过更新",
+      "下轮缩放为 512"
+    ],
+    "task": "写 amp_step(state, grads, lr)，state 是 (权重, 动量, 更新次数, 正缩放因子)，grads 为非空的各端缩放后标量梯度。遇到非有限数仅减半缩放。否则先还原再平均，动量按 0.9v+g 更新。返回新状态。",
+    "code": "from math import isfinite\n\ndef amp_step(state, grads, lr):\n    w,v,step,scale = state\n    if not all(isfinite(g) for g in grads):\n        return w,v,step,scale/2\n    mean = sum(g/scale for g in grads)/len(grads)\n    v = 0.9*v + mean\n    return w-lr*v,v,step+1,scale",
+    "tests": "assert amp_step((1,2,4,1024),[1,float(\"inf\")],0.1) == (1,2,4,512)\nassert amp_step((1,0,0,8),[8,24],0.5) == (0,2,1,8)\nassert amp_step((2,0,1,8),[float(\"nan\")],0.1) == (2,0,1,4)",
+    "stretch": "增加连续两次成功才翻倍的计数逻辑，发生异常时把成功计数清零。",
+    "check": "从 1024 开始，依次成功、溢出、成功、成功，对应缩放值 1024、512、512、1024。"
+  },
+  {
+    "n": 110,
+    "title": "估算 FSDP2 权重峰值",
+    "goal": "区分长期驻留的参数分片与计算时临时收集的完整参数。",
+    "why": "在按层分组的分片训练中，各端常驻部分权重，计算某层前按需收集完整组。若同时预取下一组，两份完整缓冲可能重叠。这里假定分片一直驻留，省略梯度、激活和通信工作区。",
+    "fig": [
+      "四端分片的简化上界",
+      "三组共 24 MiB",
+      "常驻分片 6 MiB",
+      "当前与预取共 20 MiB",
+      "峰值 26 MiB"
+    ],
+    "task": "实现 fsdp_peak(groups, world, prefetch)，正整数列表是各组完整参数的 MiB 数，均可被 world 整除。返回 (每端常驻量, 理想缓冲峰值)。开启预取时最多额外保留相邻下一组，空列表返回两个零。",
+    "code": "def fsdp_peak(groups, world, prefetch):\n    resident = sum(groups)//world\n    width = 2 if prefetch else 1\n    overlap = max((sum(groups[i:i+width]) for i in range(len(groups))),default=0)\n    return resident, resident+overlap",
+    "tests": "assert fsdp_peak([4,8,12],4,True) == (6,26)\nassert fsdp_peak([4,8,12],4,False) == (6,18)\nassert fsdp_peak([],4,True) == (0,0)",
+    "stretch": "把最后一组拆成 4 和 8 MiB，重新估算预取峰值，并统计每次前向的收集次数。",
+    "check": "分组 [4,8,4,8] 时预取峰值为 18 MiB，收集次数由三次增至四次。注明这不是实测显存。"
+  },
+  {
+    "n": 111,
+    "title": "为二维设备网格建立通信组",
+    "goal": "从全局 rank 推导数据并行组和张量并行组，避免把所有设备数当成批量倍数。",
+    "why": "按行排列一个数据并行 × 张量并行网格。同行成员共同处理同一批输入的不同张量分片，同列成员则在不同数据副本之间同步相同分片。只有数据并行维度扩大有效批量。",
+    "fig": [
+      "2 行 4 列网格中的成员 5",
+      "坐标为第 1 行第 1 列",
+      "同行为 4、5、6、7",
+      "同列为 1、5",
+      "数据并行度 2"
+    ],
+    "task": "写 mesh(rank, dp, tp)，dp、tp 为正整数，按行优先、零基编号。返回 (同列数据并行成员列表, 同行张量并行成员列表)，非法编号抛 ValueError。",
+    "code": "def mesh(rank, dp, tp):\n    if not 0 <= rank < dp*tp:\n        raise ValueError(\"rank\")\n    row,col = divmod(rank,tp)\n    data = [r*tp+col for r in range(dp)]\n    tensor = list(range(row*tp,(row+1)*tp))\n    return data,tensor",
+    "tests": "assert mesh(5,2,4) == ([1,5],[4,5,6,7])\nassert mesh(0,1,1) == ([0],[0])\nassert mesh(2,3,1) == ([0,1,2],[2])",
+    "stretch": "增加有效批量函数，传入每个数据副本每微批 3 条、累积 4 次，比较 2×4 和 4×2 网格。",
+    "check": "两种布局都用 8 个成员，每次更新却分别消费 24 和 48 条独立样本。"
+  },
+  {
+    "n": 112,
+    "title": "保存优化器与样本游标",
+    "goal": "设计可恢复的 JSON 状态，区分模型权重、优化器动量与数据位置。",
+    "why": "相同的权重不一定产生相同的下一步。动量更新会读取上一步的速度，采样器还要知道下一条样本的位置。梯度累积时，一次参数更新可能已经消耗多条样本。",
+    "fig": [
+      "恢复下一步需要什么",
+      "权重与动量",
+      "更新步与样本游标",
+      "学习率与格式版本",
+      "校验后还原"
+    ],
+    "task": "写 snapshot(state)，输入可序列化的字典，必须包含 version、w、v、step、cursor、lr 且版本为 1。缺字段或版本不符抛 ValueError，返回 JSON 往返后的字典，拒绝写入非有限数。",
+    "code": "import json\n\ndef snapshot(state):\n    keys = {\"version\",\"w\",\"v\",\"step\",\"cursor\",\"lr\"}\n    if not keys.issubset(state) or state[\"version\"] != 1:\n        raise ValueError(\"checkpoint\")\n    return json.loads(json.dumps(state,allow_nan=False))",
+    "tests": "s = dict(version=1,w=2,v=3,step=5,cursor=20,lr=0.1)\na = snapshot(s)\nassert a == s and a is not s\ntry:\n    snapshot({k:v for k,v in s.items() if k!=\"v\"})\nexcept ValueError:\n    pass\nelse:\n    raise AssertionError(\"missing velocity accepted\")\nassert a[\"cursor\"] == 20",
+    "stretch": "从示例恢复后输入零梯度，以 0.9 的动量系数再更新一步，并与重置动量的情况比较。",
+    "check": "完整恢复得到 v=2.7、w=1.73，重置动量则 w 仍为 2。"
+  },
+  {
+    "n": 113,
+    "title": "重放随机掩码",
+    "goal": "使用随机数生成器状态复现中断后的随机序列。",
+    "why": "设定相同的种子只能回到随机序列的开头。中断发生在第 5 次抽样后，想直接得到第 6 次的结果，就需要保存当时的生成器状态，并在同一实现下恢复。",
+    "fig": [
+      "重放丢弃掩码",
+      "种子 42",
+      "消耗前 5 个随机数",
+      "保存生成器状态",
+      "复现接下来的 5 项"
+    ],
+    "task": "实现 replay(seed, used, count)，用独立 Random 实例跳过 used 次 random() 后存状态。以随机数不小于 0.5 为 True，返回 (连续生成的布尔列表, 新实例恢复后生成的布尔列表)。",
+    "code": "from random import Random\n\ndef replay(seed, used, count):\n    rng = Random(seed)\n    for _ in range(used):\n        rng.random()\n    state = rng.getstate()\n    live = [rng.random() >= 0.5 for _ in range(count)]\n    restored = Random(0)\n    restored.setstate(state)\n    return live, [restored.random() >= 0.5 for _ in range(count)]",
+    "tests": "mask = [True,True,False,False,False]\nassert replay(42,5,5) == (mask,mask)\nassert replay(42,0,0) == ([],[])\nassert replay(42,0,5)[0] != mask",
+    "stretch": "新增独立的数据打乱随机源，只让它额外抽样一次，检查掩码是否保持一致。",
+    "check": "原掩码为真、真、假、假、假，打乱随机源的额外调用不应改变任何一位。"
+  },
+  {
+    "n": 114,
+    "title": "在梯度累积中途重启",
+    "goal": "将未提交的梯度和与累积计数纳入可恢复状态。",
+    "why": "每三个等大微批才更新一次，处理完第五个微批时仍有两份梯度尚未提交。如果只保存权重和更新次数，重启后要么丢失这两份梯度，要么把它们重复算一遍。",
+    "fig": [
+      "第 5 个微批后暂停",
+      "前三项完成 1 次更新",
+      "暂存 4 加 5 等于 9",
+      "恢复后读入 6",
+      "第二次平均梯度为 5"
+    ],
+    "task": "写 resume_acc(state, grads, k)，state 为 (权重, 未提交梯度和, 已累积数量, 更新次数)。逐个处理等大微批标量梯度，每满 k 项以学习率 1 减去平均梯度，保留尾项并返回状态。",
+    "code": "def resume_acc(state, grads, k):\n    w,total,count,step = state\n    for g in grads:\n        total += g\n        count += 1\n        if count == k:\n            w -= total/k\n            total,count,step = 0,0,step+1\n    return w,total,count,step",
+    "tests": "mid = resume_acc((10,0,0,0),[1,2,3,4,5],3)\nassert mid == (8,9,2,1)\nassert resume_acc(mid,[6],3) == (3,0,0,2)\nassert resume_acc(mid,[],3) == mid",
+    "stretch": "枚举六个微批之间的所有暂停点，把中间状态经过 JSON 往返再恢复。",
+    "check": "每条路径最终都应得到权重 3、两次更新以及清零的暂存量。"
+  },
+  {
+    "n": 115,
+    "title": "拒绝尚未写完的快照",
+    "goal": "用提交标记与内容摘要筛选可以安全读取的最近版本。",
+    "why": "异步保存时，文件已经出现不代表所有数据都已写完。这个内存模型先验证提交状态，再比对内容摘要。摘要只能帮助检测意外损坏，无法证明文件来自可信发布者。",
+    "fig": [
+      "回退到最近有效版本",
+      "第 3 版未提交",
+      "第 2 版摘要不符",
+      "第 1 版完整",
+      "加载第 1 版"
+    ],
+    "task": "实现 latest(records)，输入按时间升序的 (版本号, bytes 内容, SHA256 十六进制摘要, 是否已提交)。倒序返回首个有效版本号，无有效记录返回 None。",
+    "code": "from hashlib import sha256\n\ndef latest(records):\n    for version,data,digest,committed in reversed(records):\n        if committed and sha256(data).hexdigest() == digest:\n            return version\n    return None",
+    "tests": "from hashlib import sha256\nh = sha256(b\"ok\").hexdigest()\nassert latest([(1,b\"ok\",h,True),(2,b\"o\",h,True),(3,b\"ok\",h,False)]) == 1\nassert latest([]) is None\nassert latest([(2,b\"ok\",h,False)]) is None",
+    "stretch": "改为每版包含两个分片，只有编号齐全且两份摘要都正确才允许恢复。",
+    "check": "删去最新版本的任意一个分片后，应选择上一个完整版本，并写出拒绝原因。"
+  },
+  {
+    "n": 116,
+    "title": "跨进程数重新分片",
+    "goal": "按全局坐标还原参数，再分给不同数量的训练进程。",
+    "why": "重启后进程数量可能改变，原先的文件编号就不能直接当作新的归属。先按全局偏移排序，再检查区间是否连续，最后按目标进程数均分。本题在内存中重建完整向量以演示规则。",
+    "fig": [
+      "从三端变为两端",
+      "旧分片长度 4、4、3",
+      "按偏移还原 11 项",
+      "新分片长度 6、5"
+    ],
+    "task": "实现 reshard(parts, n, p)，parts 是无序的 (起始偏移, 非空元素列表)。缺口、重叠、总长度错误均抛 ValueError。按连续区间分给 p 个进程，余数从前往后每端多取一项。",
+    "code": "def reshard(parts, n, p):\n    values = []\n    for start,chunk in sorted(parts,key=lambda x:x[0]):\n        if start != len(values):\n            raise ValueError(\"gap or overlap\")\n        values.extend(chunk)\n    if len(values) != n:\n        raise ValueError(\"length\")\n    width,extra = divmod(n,p)\n    cuts = [i*width + min(i,extra) for i in range(p+1)]\n    return [values[a:b] for a,b in zip(cuts,cuts[1:])]",
+    "tests": "assert reshard([(2,[3]),(0,[1,2])],3,2) == [[1,2],[3]]\nassert reshard([(0,[5])],1,2) == [[5],[]]\nassert reshard([],0,2) == [[],[]]",
+    "stretch": "计算每个新分片与旧分片的区间交集，直接读取交叠段，避免重建完整向量。",
+    "check": "原向量 0 到 10，三端转两端后新端 0 持有 0 到 5，端 1 持有 6 到 10。"
+  },
+  {
+    "n": 117,
+    "title": "迁移检查点格式",
+    "goal": "实现可重复执行的版本迁移，并在模型形状不兼容时拒绝加载。",
+    "why": "随着优化器配置扩展，学习率可能从顶层字段移入子对象。若迁移函数再次处理已经升级的快照，必须保持内容不变，否则重复启动可能逐次损坏配置。",
+    "fig": [
+      "从旧格式到新格式",
+      "核对权重长度",
+      "将 lr 移进 optimizer",
+      "保留原动量",
+      "写入版本 2"
+    ],
+    "task": "写 migrate(state, width)。v1 含 version、weights 列表、v、lr，v2 仅把 lr 移入新建的 optimizer 字典。返回独立副本，拒绝未知版本和权重长度变化。",
+    "code": "from copy import deepcopy\n\ndef migrate(state, width):\n    data = deepcopy(state)\n    if data[\"version\"] not in (1,2) or len(data[\"weights\"]) != width:\n        raise ValueError(\"incompatible\")\n    if data[\"version\"] == 1:\n        data[\"optimizer\"] = {\"lr\": data.pop(\"lr\")}\n        data[\"version\"] = 2\n    return data",
+    "tests": "s = dict(version=1,weights=[2],v=0.4,lr=0.1)\nr = migrate(s,1)\nassert r == dict(version=2,weights=[2],v=0.4,optimizer={\"lr\":0.1})\nassert migrate(r,1) == r\nr[\"weights\"][0] = 7\nassert s[\"weights\"] == [2] and s[\"lr\"] == 0.1",
+    "stretch": "增加 v2 必填字段检查，向加载器传入缺少学习率的 optimizer 空字典。",
+    "check": "合法 v2 连续迁移两次内容不变，缺少学习率的样本应明确报错。"
+  },
+  {
+    "n": 118,
+    "title": "量化检查点频率的成本",
+    "goal": "比较写入耗时与故障后的重算耗时，按给定故障轨迹选择间隔。",
+    "why": "保存越勤，每次故障丢掉的进度越少，但写盘也会占用更多训练时间。假设每次故障发生在该步保存完成之后，重算量就是故障步号对间隔取余，重跑时相同故障不再触发。",
+    "fig": [
+      "每 10 步保存一次",
+      "100 步训练用 200 秒",
+      "保存 10 次用 60 秒",
+      "重跑 7 加 2 步",
+      "总共 278 秒"
+    ],
+    "task": "实现 elapsed(steps, interval, failures)。每步 2 秒，正整数间隔的整倍数步末保存，每次 6 秒。每个故障步只触发一次，无强制收尾保存，忽略加载时间。返回总秒数。",
+    "code": "def elapsed(steps, interval, failures):\n    saves = steps // interval\n    redo = sum(s % interval for s in failures)\n    return 2*(steps+redo) + 6*saves",
+    "tests": "assert elapsed(100,10,[37,82]) == 278\nassert elapsed(100,10,[40]) == 260\nassert elapsed(4,10,[]) == 8",
+    "stretch": "对第 37、82 步故障的轨迹穷举间隔 5 到 30，列出总时长最短的全部间隔。",
+    "check": "间隔 10 对应 278 秒，此轨迹的最优间隔是 27 步，总计 240 秒。"
+  },
+  {
+    "n": 119,
+    "title": "追踪中断恢复后的首次分歧",
+    "goal": "对比连续训练和恢复训练两条完整轨迹，定位遗漏动量的首次影响。",
+    "why": "最终权重接近并不能证明中途更新完全一致。对同一批固定梯度逐步记录动量与权重，在恢复分支中故意清空速度，先比较动量再比较权重，就能看见误差如何传递。",
+    "fig": [
+      "恢复时遗漏动量",
+      "首步梯度 2 使动量为 2",
+      "重启后梯度为 0",
+      "正确动量 1.8",
+      "错误动量 0"
+    ],
+    "task": "写 audit(grads, cut, reset)。初始 w=v=0，逐步计算 v=0.9v+g、w=w−0.1v。恢复路径在完成 cut 步后用 JSON 往返保存状态，reset 为真时清零动量。返回随后首个差异 (一步起算的步号, 字段名, 绝对误差)，先查 v 后查 w，差异不超过 1e−10 视为一致，无差异返回 None。",
+    "code": "import json\n\ndef audit(grads, cut, reset):\n    w = v = rw = rv = 0.0\n    for i,g in enumerate(grads,1):\n        if i == cut+1:\n            rw,rv = json.loads(json.dumps([rw,rv]))\n            if reset:\n                rv = 0.0\n        v,rv = 0.9*v+g,0.9*rv+g\n        w,rw = w-0.1*v,rw-0.1*rv\n        for key,delta in ((\"v\",abs(v-rv)),(\"w\",abs(w-rw))):\n            if delta > 1e-10:\n                return i,key,delta\n    return None",
+    "tests": "assert audit([2,0,1],1,False) is None\nassert audit([2,0,1],1,True) == (2,\"v\",1.8)\nassert audit([0,0],1,True) is None\nassert audit([],0,True) is None",
+    "stretch": "让恢复路径保留动量但把学习率减半，再用 [2,0,1] 在第一步后重启。",
+    "check": "新的首个差异出现在第 2 步的 w，绝对误差约 0.09。保留原学习率时两条轨迹一致。"
+  },
+  {
+    "n": 120,
+    "title": "交付可复现的双进程训练演示",
+    "goal": "用两个真实 CPU 子进程计算局部统计量，完成中断、保存、重启和全批训练对照。",
+    "why": "固定样本和标签 2x 时，梯度可写成 2(w−2) 乘 x² 的均值。两个子进程只需分别计算平方和与计数，父进程归约一次即可重复利用。这是线性模型特例，不能据此估算真实 DDP 的每步通信成本。",
+    "fig": [
+      "双进程重启验收",
+      "子进程返回 10 和 20",
+      "全局平方均值 7.5",
+      "保存第 5 步状态",
+      "重启后对齐第 10 步"
+    ],
+    "task": "实现 train2(xs, state, steps)，xs 为固定非空数值列表。按奇偶位置切片，启动两个本机 Python 子进程并发计算各片平方和与数量，超时 5 秒。父进程从 (w,v,更新步,累计样本数) 再跑 steps 步全批训练，v=0.9v+梯度，学习率 0.01，返回新状态。用 JSON 传递中途快照。",
+    "code": "import json, subprocess, sys\nfrom concurrent.futures import ThreadPoolExecutor\n\ndef train2(xs, state, steps):\n    src = \"import sys,json; x=json.load(sys.stdin); print(json.dumps([sum(t*t for t in x),len(x)]))\"\n    def worker(chunk):\n        proc = subprocess.run([sys.executable, \"-I\", \"-c\", src],\n            input=json.dumps(chunk), text=True, capture_output=True,\n            timeout=5, check=True)\n        return json.loads(proc.stdout)\n    with ThreadPoolExecutor(max_workers=2) as pool:\n        stats = list(pool.map(worker, [xs[::2],xs[1::2]]))\n    total,n = (sum(col) for col in zip(*stats))\n    w,v,step,cursor = state\n    for _ in range(steps):\n        v = 0.9*v + 2*(w-2)*total/n\n        w -= 0.01*v\n    return w,v,step+steps,cursor+steps*n",
+    "tests": "import json\nxs, start = [1,2,3,4], (0,0,0,0)\nassert train2(xs,start,1) == (0.3,-30,1,4)\nassert train2([1],start,1) == (0.04,-4,1,1)\nmid = json.loads(json.dumps(train2(xs,start,5)))\nresult = train2(xs,mid,5)\nassert result[2:] == (10,40)\nw = v = 0\nfor _ in range(10):\n    v = 0.9*v + sum(2*(w*x-2*x)*x for x in xs)/len(xs)\n    w -= 0.01*v\nassert abs(result[0]-w) < 1e-10 and abs(result[1]-v) < 1e-10",
+    "stretch": "接入 D115 的提交与摘要检查，保存第 3 和第 5 步的状态，损坏第 5 步后从第 3 步恢复。交付命令、状态摘要和误差表。",
+    "check": "回退后再跑 7 步，计数为 10 步、40 条样本，权重与动量都和单机连续训练相差不到 1e−10。"
+  }
+]

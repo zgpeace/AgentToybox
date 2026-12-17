@@ -42,7 +42,7 @@ def load_plan():
         topic = ""
         for line in f.read_text(encoding="utf8").splitlines():
             # 遇到主题行就更新当前主题，后续日期沿用它，直到下一周或收尾日。
-            if line.startswith('**') or line == '## 收尾':
+            if re.match(r'^\*\*.+?\*\* · \[', line) or line == '## 收尾':
                 topic = line
             if not line.startswith('- [ ] D'):
                 continue

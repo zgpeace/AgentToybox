@@ -13,8 +13,8 @@
 ## 从提出到合并
 
 - 先查 [已有讨论](https://github.com/zgpeace/AgentToybox/issues?q=is%3Aissue+AI+Infra) 和 [待审 PR](https://github.com/zgpeace/AgentToybox/pulls)。小修可直接提 PR。大改先说明想维护的内容，在 Issue 留言协调，避免重复。
-- Fork 后建分支，只改 AI-Infra 下的相关文件。学习任务直接改 plan/M*.md，保留 D 编号、日期和每周导航。新课优先放入 labs/ 或专题扩展。新增资源标注权威出处、适用周次和练习。
-- 在 AI-Infra 内运行 `python3 -m unittest discover -s labs -v` 和 `python3 study.py check`。新性能结论要有环境、命令、对照、失败数与原始汇总。禁止上传私有数据、认证凭证、未经允许转载的课程答案。
+- Fork 后建分支，只改 AI-Infra 下的相关文件。学习任务改 lessons/M*.json，周资料改 lessons/units.json，保留编号和日期。运行 `python3 labs/course.py build` 生成六份计划和实验册。图表改 labs/visuals.js 后，用 `node labs/visuals.js` 重新生成 24 张 SVG。新课优先放入 labs/ 或专题扩展。新增资源标注权威出处、适用周次和练习。
+- 在 AI-Infra 内运行 `python3 labs/course.py test`、`python3 -m unittest discover -s labs -v` 和 `python3 study.py check`。新性能结论要有环境、命令、对照、失败数与原始汇总。禁止上传私有数据、认证凭证、未经允许转载的课程答案。
 - 提交到 zgpeace/AgentToybox 的 main 分支请求审阅，标题使用 [AI Infra] 加动词和范围。维护者检查来源、复现、正确性和重复项后决定合并。专题认领不自动授予写权限。欢迎在 PR 中互相评审。
 - 长期维护者可按月检查自己认领的主题，更新失效链接和版本说明，无法继续时在原 Issue 留下交接信息。资料按价值筛选，不按赞助、热度或链接数量排名。
 
@@ -26,3 +26,10 @@
 - [ ] Review / AI 辅助范围和人工复核内容
 
 向其他仓库贡献前，重新核对它的贡献指南和认领状态。先做真实复现，区分自行验证、已提交和已合并。
+
+
+## 同步打卡站点
+
+在课程目录运行 `python3 labs/course.py build --site /path/to/zgpeace.github.io/ai-infra`。第三方贡献者只需提交课程仓库的变更。站点维护者复核输出的 plan.js、lessons.js、visuals.js，更新 index.html 与 materials.html 的静态资源版本号，再独立发布。该命令不涉及个人记录、早报和仓库权限。
+
+`test` 和 `build` 会执行本地题库里的参考解与断言。对外部提交先审查改动，在隔离环境跑测试。

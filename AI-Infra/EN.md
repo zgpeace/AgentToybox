@@ -8,7 +8,7 @@ Each stage has four seven-day units and two days for reproducibility checks. The
 
 ## First hour
 
-[Open the first Colab exercise](https://colab.research.google.com/github/zgpeace/AgentToybox/blob/main/AI-Infra/notebooks/M1.ipynb#scrollTo=D001-lesson). Run the setup cell, then build a tokenizer and verify unknown tokens. Each notebook includes a CPU track and an optional Hugging Face Transformers lab. Run `python3 study.py show 1` for the first exercise.
+[Open the first Colab exercise](https://colab.research.google.com/github/zgpeace/AgentToybox/blob/main/AI-Infra/notebooks/M1.ipynb#scrollTo=D001-lesson). Start directly at D001. Implement the function, run its tests, then open the isolated reference solution. Each of the 180 exercises includes a diagram and an extension. Explore 24 interactive charts on the [study site](https://zgpeace.github.io/ai-infra/). Each notebook includes a CPU track and an optional Hugging Face Transformers lab. Use `python3 labs/course.py start 1` for the starter, `python3 labs/course.py demo 1` for the reference, or `python3 labs/tiny_lm.py` to train a small CPU language model.
 
 ## Day 7 · Queueing reference
 
@@ -18,4 +18,4 @@ Save your own evidence with `python3 study.py done 7 "your observation"`. Logs s
 
 ## Contribute
 
-[Suggest a resource or volunteer](CONTRIBUTING.md) in English or Chinese. Check for overlapping work first. Fork, make a focused change under AI-Infra, run `python3 -m unittest discover -s labs` and `python3 study.py check`, then open a pull request against main. Include the week ID, source, version, commands, expected and observed results and any AI assistance. Keep private data out of public examples. Small improvements and corrections are welcome.
+[Suggest a resource or volunteer](CONTRIBUTING.md) in English or Chinese. Check for overlapping work first. Fork, make a focused change under AI-Infra, run `python3 -m unittest discover -s labs` and `python3 study.py check` and `python3 labs/course.py test`, then open a pull request against main. Include the week ID, source, version, commands, expected and observed results and any AI assistance. Keep private data out of public examples. Small improvements and corrections are welcome.

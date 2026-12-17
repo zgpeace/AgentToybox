@@ -1,65 +1,63 @@
-# AI Infra 180 Days Challenge · 每天一小时
+# AI Infra 180 Days Challenge · 图解与编程实战
 
-**每天 60 分钟，半年完成六件作品。先验证推理延迟、质量与成本，再做引擎优化、GPU 编程、分布式训练、GRPO 和服务部署。**
+**用 Python 从一个词元写到一次模型发布。每天一小时，180 道独立编程题、24 个可调参数的图解实验，每 30 天交付一件作品。**
 
-A community study track for systems engineers. Start with a CPU simulation, then build inference benchmarks, profile GPU workloads, distribute training and operate serving systems. Join on any day. English and Chinese contributions are welcome.
+A community study track for systems engineers. Start with a tokenizer, then build inference benchmarks, profile GPU workloads, distribute training and operate serving systems. Join on any day. English and Chinese contributions are welcome.
 
 [打开动态打卡页](https://zgpeace.github.io/ai-infra/) · [第一周](plan/M1.md#w001) · [首个 AI 实验](https://colab.research.google.com/github/zgpeace/AgentToybox/blob/main/AI-Infra/notebooks/M1.ipynb#scrollTo=D001-lesson) · [资源导航](RESOURCES.md) · [行业周报](radar/README.md) · [参与共建](CONTRIBUTING.md) · [English](EN.md)
 
-## 每日 AI 编程
+## 从哪一天开始
 
-[M1 在 Colab 打开](https://colab.research.google.com/github/zgpeace/AgentToybox/blob/main/AI-Infra/notebooks/M1.ipynb) · [M2 在 Colab 打开](https://colab.research.google.com/github/zgpeace/AgentToybox/blob/main/AI-Infra/notebooks/M2.ipynb) · [M3 在 Colab 打开](https://colab.research.google.com/github/zgpeace/AgentToybox/blob/main/AI-Infra/notebooks/M3.ipynb) · [M4 在 Colab 打开](https://colab.research.google.com/github/zgpeace/AgentToybox/blob/main/AI-Infra/notebooks/M4.ipynb) · [M5 在 Colab 打开](https://colab.research.google.com/github/zgpeace/AgentToybox/blob/main/AI-Infra/notebooks/M5.ipynb) · [M6 在 Colab 打开](https://colab.research.google.com/github/zgpeace/AgentToybox/blob/main/AI-Infra/notebooks/M6.ipynb)
+- **第一次学**　从 [D001 · 把提示词变成编号](https://zgpeace.github.io/ai-infra/materials.html#D001) 开始。主线仅需 Python 3.10+ 标准库，无需显卡、模型下载或 API 密钥。
+- **已经做过排队实验**　直接做 [D008 · 同一组延迟为何有两个 P95](https://zgpeace.github.io/ai-infra/materials.html#D008)。先预测 20 条请求中只有一条很慢时的 P95，再把下图中的慢请求数调到 2。原来的 [排队模拟器](labs/README.md) 仍可复跑。
+- **想训练一个模型**　先跑 [169 个参数的语言模型](labs/tiny_lm.md)。在 CPU 上训练、恢复、评估困惑度、测量生成延迟，再把这个负载放入后续实验。
 
-在 Colab 保存副本，先运行顶部初始化格，再定位当天编号。若链接没有自动定位，用编号搜索。六本 notebook 的基础示例只需 Python 标准库，每天都包含模型代码、最小断言和独立编程题。每本末尾附 Hugging Face Transformers 选做实验，使用随机小模型，无需下载预训练权重。可下载到 Jupyter 使用。模拟、CPU 实测、GPU 实测请分列。原来的[排队实验](labs/README.md)保留作 D007 对照。
+[![把慢请求从一条改为两条，观察 P95](figures/W002.svg)](https://zgpeace.github.io/ai-infra/materials.html#D008)
 
-## 今天做什么？
+图中直接给定的是延迟样本，19 条 8 ms、1 条 60 ms。按最近秩法 P95 为 8 ms，按线性插值为 10.6 ms。若慢请求排在单个 worker 的队首，后面的请求也会等待，延迟分布会改变。
 
-公开日历从 2026-12-14 到 2027-06-11，共 180 天。每阶段 30 天，包含 4 个七天主题和 2 天作品验收。可按日期跟学，也可从 D001 自定进度。错过一天就接着做。
+## 六个阶段，六件作品
 
-1. **10 分钟**　读本周资料中和今天有关的一段，写下预测。
-2. **35 分钟**　只做当天的一件事，保存一条命令、一次测量或一张图。
-3. **10 分钟**　复查结果，写出能推翻结论的一个条件。
-4. **5 分钟**　用一句话打卡，记录证据和明天第一步。
+公开日历从 2026-12-14 到 2027-06-11。每阶段依次练习读懂输入输出、独立实现、做对照实验、诊断与取舍，各 7 天。最后 2 天组合已有函数，交付可复现的作品。可按日历学习，也可从上一次进度继续。
 
-### 用电脑打卡
+| 阶段 | 任务 | 日期 | 作品 | 实验册 |
+|---|---|---|---|---|
+| [M1 · 推理压测、质量与成本](plan/M1.md) | D001–D030 | 2026-12-14 至 2027-01-12 | 单请求明细与模型选择报告 | [Colab](https://colab.research.google.com/github/zgpeace/AgentToybox/blob/main/AI-Infra/notebooks/M1.ipynb) |
+| [M2 · 推理引擎与显存](plan/M2.md) | D031–D060 | 2027-01-13 至 2027-02-11 | KV 缓存估算器与推理引擎对照报告 | [Colab](https://colab.research.google.com/github/zgpeace/AgentToybox/blob/main/AI-Infra/notebooks/M2.ipynb) |
+| [M3 · GPU 编程与性能分析](plan/M3.md) | D061–D090 | 2027-02-12 至 2027-03-13 | 带误差门槛和配对计时的算子报告 | [Colab](https://colab.research.google.com/github/zgpeace/AgentToybox/blob/main/AI-Infra/notebooks/M3.ipynb) |
+| [M4 · 分布式训练与恢复](plan/M4.md) | D091–D120 | 2027-03-14 至 2027-04-12 | 双进程训练与断点恢复演示 | [Colab](https://colab.research.google.com/github/zgpeace/AgentToybox/blob/main/AI-Infra/notebooks/M4.ipynb) |
+| [M5 · 强化学习基础设施](plan/M5.md) | D121–D150 | 2027-04-13 至 2027-05-12 | 组相对策略更新与采样审计 | [Colab](https://colab.research.google.com/github/zgpeace/AgentToybox/blob/main/AI-Infra/notebooks/M5.ipynb) |
+| [M6 · 部署、可靠性与开源](plan/M6.md) | D151–D180 | 2027-05-13 至 2027-06-11 | 发布回滚演练与六项作品的复现索引 | [Colab](https://colab.research.google.com/github/zgpeace/AgentToybox/blob/main/AI-Infra/notebooks/M6.ipynb) |
 
-在 Mac、Linux 或 Windows 的 Python 3.10+ 环境中运行，入门脚本只依赖标准库。
+## 每天一小时
+
+| 时间 | 做什么 | 留下什么 |
+|---|---|---|
+| 0–10 分钟 | 看当天图解，拖动本周实验的参数 | 一句带方向或数字的预测 |
+| 10–45 分钟 | 在 Colab 或下载的 .py 中实现一个函数 | 一段可独立运行的代码 |
+| 45–55 分钟 | 跑基础断言，增加一个失败用例，时间充裕再做进阶 | 实际输出、差异和原因 |
+| 55–60 分钟 | 填写打卡，区分模拟、CPU 实测与 GPU 实测 | 一条可复查的证据 |
+
+在 Colab 保存副本，按 D 编号搜索。每天有练习、测试、参考解三格，可以独立运行。请先替换练习里的 `raise NotImplementedError`。参考解单独运行，不会覆盖作业。每册末尾保留可选的 Hugging Face Transformers 小模型实验，需另装依赖。
+
+**用 AI 辅助练习**　把题目和自己的代码交给助手，要求它先给一个能暴露错误的最小输入。自己预测结果、修复并复跑后，再让它解释复杂度和适用边界。不要提交密钥或私有日志。
+
+## 本地练习与打卡
 
 ```bash
-# 首次使用时下载仓库，再进入课程目录。
 git clone https://github.com/zgpeace/AgentToybox.git
 cd AgentToybox/AI-Infra
-# 查看最早还没有完成的任务。
 python3 study.py next
-# 查看第一题及其 Colab 链接。
-python3 study.py show 1
+python3 study.py show 4
+python3 labs/course.py start 4
+python3 labs/course.py demo 4
+python3 labs/tiny_lm.py
 ```
 
-做完后用 `python3 study.py done 1 "我的实测或手算结论"` 记下证据。用 `python3 study.py today` 跟日历，用 `python3 study.py next` 续上未完成任务，用 `python3 study.py show 92` 跳到指定天。进度只保存在本机用户目录，不会自动上传。
+`start` 将骨架和测试打印到终端，可复制到新文件。`demo` 打印并运行参考解。查看日历用 `python3 study.py today`，学习后用 `python3 study.py done 4 "写下自己的预测、结果与反例"`。本地脚本和[网页打卡](https://zgpeace.github.io/ai-infra/)各自保存记录，换设备前导出备份。详见[打卡说明](CHECKIN.md)。
 
-### 用手机或团队打卡
+## 跟进上游变化
 
-直接使用 [打开动态打卡页](https://zgpeace.github.io/ai-infra/) 查看日历、计时、保存学习证据和累计进度。也可以打开下方阶段表，按日期查找。复制 [打卡模板](CHECKIN.md) 到自己的笔记或 Fork。共享计划里的复选框只作示例，个人进度不提交到主分支。团队可在自己的仓库每月建一条汇总 Issue，成员用评论记录，避免每天刷屏。
+[技术对照与复验](RESOURCES.md)按 24 个单元提供资料，每次只改变一项设置。先锁定版本、模型、硬件与负载，再决定是否采纳[行业周报](radar/README.md)里的优化。图表使用教学参数。容量估算、CPU 模拟和上游发布的结果不能代替真机基准。
 
-## 半年路线 · 每 30 天交付一件作品
-
-D001 从词元编码开始，经过单头注意力、生成和计时，D007 接入排队模拟。D022 检查答案质量，D023 开始核算每次达标成本。D038 开始估算 KV 缓存。高阶算子、并行策略与面试专项可从[原版专题库](https://github.com/zgpeace/AgentToybox/tree/2c7f617eb1feefd20b6fa92fef3e7cddca0784a8/AI-Infra/plan)选修。
-
-| 阶段 | 任务 | 日期 | 作品 |
-|---|---|---|---|
-| [M1 · 推理压测、质量与成本](plan/M1.md) | D001–D030 | 2026-12-14 至 2027-01-12 | 请求压测工具与每次达标成本表 |
-| [M2 · 推理引擎与显存](plan/M2.md) | D031–D060 | 2027-01-13 至 2027-02-11 | KV 缓存估算器与推理引擎对照报告 |
-| [M3 · GPU 编程与性能分析](plan/M3.md) | D061–D090 | 2027-02-12 至 2027-03-13 | 带正确性测试的算子优化实验 |
-| [M4 · 分布式训练与恢复](plan/M4.md) | D091–D120 | 2027-03-14 至 2027-04-12 | 双进程训练与断点恢复演示 |
-| [M5 · 强化学习基础设施](plan/M5.md) | D121–D150 | 2027-04-13 至 2027-05-12 | 最小 GRPO 采样与奖励核验流水线 |
-| [M6 · 部署、可靠性与开源](plan/M6.md) | D151–D180 | 2027-05-13 至 2027-06-11 | 可复跑的服务演示、回滚手册与开源提案 |
-
-W001–W024 是七天学习单元，阶段末另有两天验收。每周复核一项上游变化，记录来源、版本和复验结果。没有合适的硬件可先做 CPU 模拟或分析公开日志，明确标注测量条件。旧版进度按原题匹配，详见[迁移说明](CHECKIN.md)。
-
-## 实验和协作
-
-把原有的 RAG、Agent 和强化学习经验当作负载。用带证据的问答衡量质量，用 GRPO 采样观察不同长度的任务如何拖慢同步训练。每一阶段先做可质疑的基线，再做单变量对照。
-
-- 公开基准要说明硬件、模型版本、负载、样本量和失败请求。明确区分模拟、论文引用和本机实测。
-- 每周从 [行业周报](radar/README.md) 选至多一条新变化，判断它影响哪项已有结论。如果没有变化值得复跑，继续原计划。
-- 贡献入口见 [共建说明](CONTRIBUTING.md)。欢迎实验、修订、翻译、实测和持续认领专题。首次内容由 AI 辅助编写，欢迎复核。
+上一版[课程与示例](https://github.com/zgpeace/AgentToybox/tree/6031aff02a0be3bf9a2f67cafe84741c9625600c/AI-Infra)以及[原版专题库](https://github.com/zgpeace/AgentToybox/tree/2c7f617eb1feefd20b6fa92fef3e7cddca0784a8/AI-Infra/plan)仍可查阅。历史笔记按编号保留，建议在原记录中另起一段写新版实验。欢迎[贡献](CONTRIBUTING.md)真机数据、反例和翻译。课程由 AI 辅助编写。
