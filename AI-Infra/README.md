@@ -6,6 +6,11 @@ A community study track for systems engineers. Start with a tokenizer, then buil
 
 [打开动态打卡页](https://zgpeace.github.io/ai-infra/) · [第一周](plan/M1.md#w001) · [首个 AI 实验](https://colab.research.google.com/github/zgpeace/AgentToybox/blob/main/AI-Infra/notebooks/M1.ipynb#scrollTo=D001-lesson) · [资源导航](RESOURCES.md) · [行业周报](radar/README.md) · [参与共建](CONTRIBUTING.md) · [English](EN.md)
 
+## 共学博客
+
+- 2026-12-17 · [我把 P95 从 58ms 降到 8ms，怎么反而更晚跑完了？](articles/2026-12-17-ai-infra-p95/README.md) · [动手试一试](https://zgpeace.github.io/ai-infra/#D008)
+- 2026-12-15 · [180 天学习计划与打卡指南](articles/2026-12-15-ai-infra-180/AI-Infra-180-Guide.md)
+
 ## 从哪一天开始
 
 - **第一次学**　从 [D001 · 把提示词变成编号](https://zgpeace.github.io/ai-infra/materials.html#D001) 开始。主线仅需 Python 3.10+ 标准库，无需显卡、模型下载或 API 密钥。
