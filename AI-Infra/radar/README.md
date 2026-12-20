@@ -2,6 +2,10 @@
 
 关注会改变实验设计、性能判断或升级方法的变化。每篇以核验日期命名，区分上游披露和本地实测。新文章可直接加入此目录，按日期浏览 [全部期次](https://github.com/zgpeace/AgentToybox/tree/main/AI-Infra/radar)。欢迎 [推荐资源或认领专题](../CONTRIBUTING.md)。
 
+## 最新一期
+
+[2026-12-20 · PyTorch 2.16、Kubernetes 1.38 与 Kueue 0.21.2](2026-12-20.md)
+
 ## 首期
 
 [2026-12-14 · vLLM 镜像、SGLang 配置与 Kueue 升级](2026-12-14.md)
