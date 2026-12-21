@@ -6,14 +6,14 @@
 
 ## 可以从这三件小事开始
 
-1. W001 新增一条两名 worker 同时空闲时的边界测试，附手算过程。
-2. W006 为 KV 估算添加一组带单位的 GQA 样例，并说明分片和缓存共享假设。
-3. W008 对齐两个推理引擎的 benchmark 字段。标注版本、同名异义和缺失值。
+1. W004 新增一条两名 worker 同时空闲时的边界测试，附手算过程。
+2. W010 为两段重叠的调用添加时间线，比较首尾时差与各段耗时之和。
+3. W016 为审批后的版本变更补一组离线测试，确认审批不会沿用。
 
 ## 从提出到合并
 
 - 先查 [已有讨论](https://github.com/zgpeace/AgentToybox/issues?q=is%3Aissue+AI+Infra) 和 [待审 PR](https://github.com/zgpeace/AgentToybox/pulls)。小修可直接提 PR。大改先说明想维护的内容，在 Issue 留言协调，避免重复。
-- Fork 后建分支，只改 AI-Infra 下的相关文件。学习任务改 lessons/M*.json，周资料改 lessons/units.json，保留编号和日期。运行 `python3 labs/course.py build` 生成六份计划和实验册。图表改 labs/visuals.js 后，用 `node labs/visuals.js` 重新生成 24 张 SVG。新课优先放入 labs/ 或专题扩展。新增资源标注权威出处、适用周次和练习。
+- Fork 后建分支，只改 AI-Infra 下的相关文件。学习任务改 lessons/M*.json，周资料改 lessons/units.json，保留编号和日期。运行 `python3 labs/course.py build` 生成六份计划和实验册。图表改 labs/visuals.js 后，用 `node labs/visuals.js` 重新生成 24 张 SVG。贯穿实验改 labs/agent_replay.py 和对应测试，再重建六册 Notebook。新课优先放入 labs/ 或专题扩展。新增资源标注权威出处、适用周次和练习。
 - 在 AI-Infra 内运行 `python3 labs/course.py test`、`python3 -m unittest discover -s labs -v` 和 `python3 study.py check`。新性能结论要有环境、命令、对照、失败数与原始汇总。禁止上传私有数据、认证凭证、未经允许转载的课程答案。
 - 提交到 zgpeace/AgentToybox 的 main 分支请求审阅，标题使用 [AI Infra] 加动词和范围。维护者检查来源、复现、正确性和重复项后决定合并。专题认领不自动授予写权限。欢迎在 PR 中互相评审。
 - 长期维护者可按月检查自己认领的主题，更新失效链接和版本说明，无法继续时在原 Issue 留下交接信息。资料按价值筛选，不按赞助、热度或链接数量排名。

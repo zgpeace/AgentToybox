@@ -1,536 +1,519 @@
 [
   {
     "n": 31,
-    "title": "让注意力只看过去",
-    "goal": "写出因果打分矩阵，验证修改最后一个词不会影响前两行。",
-    "why": "第 i 个查询只能读取自己和之前的键。用负无穷盖住未来位置，下一步做 softmax 时它们的权重就为零。先用未缩放点积，便于逐项手算。",
+    "title": "把一句需求变成可验收工单",
+    "goal": "检查变更编号、金额单位与边界规则，筛出需要追问的字段。",
+    "why": "“满 100 免运费”至少要说明金额单位，以及刚好 100 时如何处理。把金额统一成整数分，用布尔值单独记录是否含等号，需求 Agent 就能把不完整的工单退回。",
     "fig": [
-      "第 2 个查询",
-      "查询向量 [0,1]",
-      "原始分数 0,1,1",
-      "可见分数 0,1,−∞"
+      "准备工单 T7",
+      "满 100 元",
+      "门槛 10000 分",
+      "含等号为真"
     ],
-    "task": "实现 causal(x)。x 是等长向量列表，同时充当 Q 和 K。返回二维点积表，主对角线上方填负无穷。",
-    "code": "def causal(x):\n    rows = []\n    for i, q in enumerate(x):\n        seen = [sum(a*b for a, b in zip(q, k)) for k in x[:i+1]]\n        rows.append(seen + [float(\"-inf\")] * (len(x)-i-1))\n    return rows",
-    "tests": "x = [[1, 0], [0, 1], [1, 1]]\nassert causal(x)[1] == [0, 1, float(\"-inf\")]\nassert causal(x)[2] == [1, 1, 2]\nassert causal(x)[:2] == causal(x[:2] + [[9, 9]])[:2]",
-    "stretch": "把可见范围改为包含自身的最近两个位置，验证第三行看不到第一列。",
-    "check": "第三行原始值为 [1,1,2]，加窗口后首项应变为负无穷。"
+    "task": "实现 missing(ticket)。字典中 id 须为非空白字符串，cents 须为正整数且排除布尔值，inclusive 须为布尔值。按上述顺序返回缺失或无效的字段名列表。",
+    "code": "def missing(ticket):\n    # 布尔值不能充当金额\n    key, amount = ticket.get(\"id\"), ticket.get(\"cents\")\n    ok = [isinstance(key, str) and bool(key.strip()),\n          type(amount) is int and amount > 0,\n          type(ticket.get(\"inclusive\")) is bool]\n    names = [\"id\", \"cents\", \"inclusive\"]\n    return [name for name, valid in zip(names, ok) if not valid]",
+    "tests": "assert missing({\"id\":\"T7\",\"cents\":10000,\"inclusive\":False}) == []\nassert missing({\"id\":\" \",\"cents\":True}) == [\"id\",\"cents\",\"inclusive\"]\nassert missing({\"id\":\"T7\",\"cents\":0,\"inclusive\":True}) == [\"cents\"]",
+    "stretch": "给金额增加上限 50000 分，分别测试 50000 和 50001。",
+    "check": "其余字段合格时，50000 通过，50001 只报告 cents。"
   },
   {
     "n": 32,
-    "title": "把分数变成上下文",
-    "goal": "实现数值稳定的加权求和，验证平移分数不改变结果。",
-    "why": "指数函数容易因大正数溢出。给每个分数减去同一个最大值，相当于把分子和分母同除一个因子。两个等分位置的值是 2 和 4 时，输出为 3。",
+    "title": "让每项产物都有唯一负责人",
+    "goal": "把工单按交付物分给需求、开发和测试角色，发现无人领取和重复认领。",
+    "why": "需求说明、代码补丁和测试报告可以由三个角色分别交付。如果两个 Agent 同时声称负责同一项，后写入的结果可能覆盖前者。先确认分工再开工。",
     "fig": [
-      "两个位置同分",
-      "分数 1000,1000",
-      "平移后 0,0",
-      "权重各一半",
-      "输出 3"
+      "交付物归属",
+      "说明由 BA 交付",
+      "补丁由 Dev 交付",
+      "报告由 QA 交付"
     ],
-    "task": "实现 attend(scores, values)。分数与标量值等长非空，至少有一个有限分数，其余可为负无穷。返回 softmax 加权值。",
-    "code": "from math import exp\n\ndef attend(scores, values):\n    top = max(scores)\n    w = [exp(s-top) for s in scores]\n    return sum(p*v for p, v in zip(w, values)) / sum(w)",
-    "tests": "assert attend([1000, 1000], [2, 4]) == 3\nassert attend([0, float(\"-inf\")], [2, 999]) == 2\nassert abs(attend([0, 1], [2, 4]) - 3.462117) < 1e-6",
-    "stretch": "让空行或整行被掩码时抛出 ValueError，补两条失败测试。",
-    "check": "同分返回 3，掩住第二项后返回 2。全掩码行必须有显式处理策略。"
+    "task": "实现 owners(items, claims)。items 是互异的产物名列表，claims 将角色名映射到认领的产物集合。返回产物到唯一角色的字典，无人或多人认领记为 None。",
+    "code": "def owners(items, claims):\n    result = {}\n    for item in items:\n        # 统计候选人，避免无声覆盖\n        roles = [r for r, work in claims.items() if item in work]\n        result[item] = roles[0] if len(roles) == 1 else None\n    return result",
+    "tests": "claims = {\"BA\":{\"spec\"}, \"Dev\":{\"patch\"}, \"QA\":{\"report\"}}\nassert owners([\"spec\",\"report\"], claims) == {\"spec\":\"BA\",\"report\":\"QA\"}\nclaims[\"QA\"].add(\"patch\")\nassert owners([\"patch\",\"note\"], claims) == {\"patch\":None,\"note\":None}",
+    "stretch": "把 None 拆成空缺、冲突两类，冲突时列出所有候选角色并排序。",
+    "check": "同一组样例应得到 1 项空缺 note、1 项冲突 patch，候选人为 Dev 与 QA。"
   },
   {
     "n": 33,
-    "title": "只计算新词这一行",
-    "goal": "将一次预填充后的缓存扩展一格，算出增量解码结果。",
-    "why": "预填充一次处理提示词。解码时旧位置不应再看新词，所以它们的键和值可以留用。新查询仍要访问所有可见键，包括刚追加的那一项。",
+    "title": "找出现在能启动的分支",
+    "goal": "根据已完成集合找出下一批可以并行的任务。",
+    "why": "测试设计依赖需求说明，真正执行测试还要拿到补丁。把设计和执行拆开后，测试设计可以与开发同时开始，两个分支到联调时才需要会合。",
     "fig": [
-      "单步解码",
-      "保留两对 K,V",
-      "追加一对 K,V",
-      "只算 3 个分数",
-      "得到新上下文"
+      "需求说明已完成",
+      "检查前置条件",
+      "开发与用例设计就绪",
+      "联调等待两项"
     ],
-    "task": "实现 step(cache, q, k, v)。缓存为标量 (键,值) 的列表，返回新缓存、当前注意力加权值、点积次数。分数为 q 乘键，不改旧缓存。",
-    "code": "from math import exp\n\ndef step(cache, q, k, v):\n    new = cache + [(k, v)]\n    scores = [q*key for key, _ in new]\n    m = max(scores)\n    w = [exp(s-m) for s in scores]\n    y = sum(p*val for p, (_, val) in zip(w, new)) / sum(w)\n    return new, y, len(scores)",
-    "tests": "old = [(1, 2), (2, 4)]\nassert step(old, 0, 3, 9)[1:] == (5, 3)\nassert old == [(1, 2), (2, 4)]\nassert step([], 2, 1, 7) == ([(1, 7)], 7, 1)",
-    "stretch": "固定键和值，改用 q=1。另写全量因果注意力，对照最后一项。",
-    "check": "q=0 时输出 5，q=1 时约为 7.146。增量计算只做 3 个点积。"
+    "task": "实现 ready(deps, done)。deps 是任务名到前置任务集合的字典，done 是已完成集合。按名称排序，返回尚未完成且所有前置都已完成的任务列表。",
+    "code": "def ready(deps, done):\n    # 空集合也是已完成集合的子集\n    return sorted(k for k, need in deps.items()\n                  if k not in done and need <= done)",
+    "tests": "deps = {\"spec\":set(), \"dev\":{\"spec\"}, \"cases\":{\"spec\"}, \"test\":{\"dev\",\"cases\"}}\nassert ready(deps, set()) == [\"spec\"]\nassert ready(deps, {\"spec\"}) == [\"cases\",\"dev\"]\nassert ready(deps, {\"spec\",\"dev\"}) == [\"cases\"]\nassert ready(deps, set(deps)) == []",
+    "stretch": "增加一个 running 集合，避免给正在运行的任务重复派单。",
+    "check": "spec 完成且 dev 正在运行时，只派发 cases。"
   },
   {
     "n": 34,
-    "title": "数清缓存省下的计算",
-    "goal": "分别累计全量重算与增量计算的可见点积数。",
-    "why": "长度为 t 的因果矩阵有 t(t+1)/2 个可见位置。每轮重建整张表会反复算旧行，而保留旧键值后只需新增 t 项。这个模型忽略显存带宽和并行度。",
+    "title": "定位不存在的前置任务",
+    "goal": "在派单前分清漏填的任务和还没完成的任务。",
+    "why": "同事把 spec 拼成 spce 后，开发分支会一直等待一个不存在的结果。检查所有依赖名是否出现在计划里，可以在消耗模型调用预算前发现这类错误。",
     "fig": [
-      "前缀逐步长到 3",
-      "全量 1+3+6",
-      "增量 1+2+3",
-      "少算 4 个点积"
+      "引用完整性",
+      "开发依赖 spce",
+      "清单里只有 spec",
+      "标出缺失引用"
     ],
-    "task": "实现 work(n)。前缀从 1 长到非负整数 n，返回两种策略累计的点积数，先全量后增量。",
-    "code": "def work(n):\n    full = cached = 0\n    for t in range(1, n+1):\n        full += t*(t+1)//2\n        cached += t\n    return full, cached",
-    "tests": "assert work(3) == (10, 6)\nassert work(8) == (120, 36)\nassert work(0) == (0, 0)",
-    "stretch": "引入预填充长度 p，首轮只算一次完整三角形，再追加 n 次。",
-    "check": "p=2 且追加 2 次时全量累计 19，增量累计 10。不要把次数比写成实测加速比。"
+    "task": "实现 dangling(deps)。输入是任务名到依赖集合的字典。只保留存在未定义依赖的任务，并把每项缺失的名称排序为列表。",
+    "code": "def dangling(deps):\n    errors = {}\n    for task, need in deps.items():\n        # 先找缺项，环路另行检查\n        unknown = need - deps.keys()\n        if unknown:\n            errors[task] = sorted(unknown)\n    return errors",
+    "tests": "assert dangling({\"dev\":{\"spce\",\"z\"}, \"spec\":set()}) == {\"dev\":[\"spce\",\"z\"]}\nassert dangling({\"a\":{\"a\"}}) == {}\nassert dangling({}) == {}",
+    "stretch": "把错误索引反转，按缺失名称列出所有受影响的直接调用者。",
+    "check": "dev 和 cases 同时依赖未定义的 spce 时，反向索引只含 spce，值为排好序的两个调用者。"
   },
   {
     "n": 35,
-    "title": "拆出首词与后续成本",
-    "goal": "从固定提示长度的两次合成观测求出解码斜率，检验第三次预测。",
-    "why": "首个输出通常可从预填充末位置的分布采样。若首词耗时为 a，后续每步耗时为 b，生成 m 个词元的近似时间就是 a+(m−1)b。长度变化会暴露常数斜率假设的局限。",
+    "title": "分层执行并识别卡住的任务",
+    "goal": "用一轮一轮的拓扑排序输出并行层和未能运行的任务。",
+    "why": "先完成所有无依赖的任务，再找下一层。若还有未完成项却没有就绪项，且引用完整，说明存在环。被环阻塞的下游也会留下，不能把它们全算成环上的节点。",
     "fig": [
-      "同一提示的两次运行",
-      "输出 2 个用 22 ms",
-      "输出 5 个用 28 ms",
-      "每步增加 2 ms",
-      "首词耗时 20 ms"
+      "一条有环的计划",
+      "先完成 spec",
+      "开发与测试互等",
+      "报告也在等待"
     ],
-    "task": "实现 fit(a, b, m)。a 和 b 均为 (输出词元数,总毫秒数)，长度相同则抛 ValueError。返回首词毫秒、后续每步毫秒和正整数 m 对应的总毫秒。",
-    "code": "def fit(a, b, m):\n    n1, t1 = a\n    n2, t2 = b\n    if n2 == n1:\n        raise ValueError(\"need distinct lengths\")\n    slope = (t2-t1)/(n2-n1)\n    first = t1-(n1-1)*slope\n    return first, slope, first+(m-1)*slope",
-    "tests": "assert fit((2, 22), (5, 28), 4) == (20, 2, 26)\nassert fit((5, 28), (2, 22), 1) == (20, 2, 20)",
-    "stretch": "给三组观察值写残差函数。若输出 4 个词元耗时 31 ms，检查恒定步长是否低估。",
-    "check": "预测 26 ms，观测减预测为 +5 ms。再给出一个可能导致偏差的因素。"
+    "task": "实现 waves(deps)。输入是所有引用均有效的依赖集合字典。返回 (每轮任务列表组成的列表, 剩余任务列表)，每一轮及剩余项按名称排序。不要修改输入。",
+    "code": "def waves(deps):\n    layers, done = [], set()\n    while len(done) < len(deps):\n        batch = sorted(k for k in deps if k not in done and deps[k] <= done)\n        if not batch:\n            break  # 保存未完成项，供人工排查\n        layers.append(batch)\n        done.update(batch)\n    return layers, sorted(deps.keys() - done)",
+    "tests": "assert waves({\"s\":set(),\"d\":{\"s\"},\"q\":{\"s\"}}) == ([[\"s\"],[\"d\",\"q\"]],[])\nassert waves({\"s\":set(),\"d\":{\"q\"},\"q\":{\"d\"},\"r\":{\"q\"}}) == ([[\"s\"]],[\"d\",\"q\",\"r\"])\nassert waves({}) == ([],[])",
+    "stretch": "每轮最多允许 1 个任务，按名称顺序派发，比较总轮数。",
+    "check": "s 完成后 d 和 q 同时就绪的样例由 2 轮增至 3 轮，顺序为 s、d、q。"
   },
   {
     "n": 36,
-    "title": "给长提示分块",
-    "goal": "在固定词元预算下排出每轮解码和预填充的份额。",
-    "why": "若一次吞下整条长提示，正在生成的请求可能等很久。每轮先给每条活跃序列分配一个解码位置，再让长提示使用剩下的额度，尾轮可以只用一部分。",
+    "title": "计算并行协作的关键路径",
+    "goal": "用串行和并行的工期差，估算协调成本的上限。",
+    "why": "需求分析 2 分钟，开发 5 分钟，用例设计 4 分钟，联调 1 分钟。中间两项同时开始，联调等较慢的一项结束，工期从 12 分钟降到 8 分钟。分派和汇总的时间还需另计。",
     "fig": [
-      "单轮预算",
-      "8 个词元",
-      "解码占 2 个",
-      "预填充最多 6 个"
+      "两条分支的等待",
+      "需求 2 分钟",
+      "开发 5 与设计 4",
+      "联调 1 分钟",
+      "总计 8 分钟"
     ],
-    "task": "实现 chunks(n, budget, active)。n 是输入词元数，活跃解码数固定。返回各轮预填充数量，预算没有余量且仍有输入时抛 ValueError。",
-    "code": "def chunks(n, budget, active):\n    room = budget-active\n    if n and room <= 0:\n        raise ValueError(\"prefill stalled\")\n    rounds = []\n    while n:\n        used = min(n, room)\n        rounds.append(used)\n        n -= used\n    return rounds",
-    "tests": "assert chunks(17, 8, 2) == [6, 6, 5]\nassert chunks(0, 2, 2) == []\nassert chunks(2, 3, 2) == [1, 1]",
-    "stretch": "让活跃数按轮变为 [2,4,0]，每轮总预算仍为 8，记录空闲份额。",
-    "check": "17 个输入分为 [6,4,7]，第三轮空 1 个槽，合计没有漏算。"
+    "task": "实现 paths(dev, overhead)。开发时长和并行协调开销均为非负整数分钟，其余时长按题设固定。返回 (串行工期, 双路并行工期, 节省分钟数)，串行不收协调开销。",
+    "code": "def paths(dev, overhead):\n    serial = 2 + dev + 4 + 1\n    # 两个分支同时启动，等待较慢的一个\n    parallel = 2 + max(dev, 4) + 1 + overhead\n    return serial, parallel, serial - parallel",
+    "tests": "assert paths(5, 0) == (12,8,4)\nassert paths(1, 2) == (8,9,-1)\nassert paths(4, 4) == (11,11,0)",
+    "stretch": "把设计耗时也改成参数。开发耗时 3 分钟、设计耗时 8 分钟时，找到并行仍严格更快的最大整数开销。",
+    "check": "开销 2 分钟时节省 1 分钟，开销 3 分钟时两种工期相等。"
   },
   {
     "n": 37,
-    "title": "估算预填充与解码分离的代价",
-    "goal": "比较分离部署减少的排队时间与传输 KV 的额外开销。",
-    "why": "把预填充和解码放到不同设备上，得到的排队收益可能被搬运缓存抵消。本题只算一次传输，假设它不能与计算重叠，比较请求总时延的净变化。",
+    "title": "需求变了要重跑哪些分支",
+    "goal": "沿依赖关系传播失效标记，保留仍然有效的结果。",
+    "why": "门槛从 100 元变成 80 元，引用旧门槛的补丁和用例都需重跑，后续报告也失效。与门槛无关的界面截图仍可复用。逐轮传播，直到不再发现新任务。",
     "fig": [
-      "分离部署的收支",
-      "省下 30 ms 排队",
-      "搬 256 MiB 用 25 ms",
-      "额外固定开销 2 ms",
-      "净省 3 ms"
+      "需求 v2",
+      "旧说明失效",
+      "补丁与用例失效",
+      "联调报告失效"
     ],
-    "task": "实现 saved(wait_ms, mib, gib_s, setup_ms)，用有效带宽 GiB/s 和缓存 MiB 计算净节省毫秒。带宽须为正，负结果表示更慢。",
-    "code": "def saved(wait_ms, mib, gib_s, setup_ms):\n    if gib_s <= 0:\n        raise ValueError(\"bandwidth must be positive\")\n    transfer_ms = 1000*mib/(1024*gib_s)\n    return wait_ms-transfer_ms-setup_ms",
-    "tests": "assert saved(30, 256, 10, 2) == 3\nassert saved(30, 512, 10, 2) == -22\nassert saved(2, 0, 10, 2) == 0",
-    "stretch": "反推 256 MiB 缓存的收支平衡带宽，再模拟一半传输被计算隐藏。",
-    "check": "无重叠时临界带宽约 8.93 GiB/s。传输时间减半后临界值也减半。"
+    "task": "实现 stale(deps, changed)。输入为任务到依赖集合的字典和已变更任务集合，任务名均有效。返回含变更本身和全部直接、间接受影响项的集合，遇到环也应停止。",
+    "code": "def stale(deps, changed):\n    bad = set(changed)\n    while True:\n        # 任一前置失效，就标记本节点\n        more = {k for k, need in deps.items() if need & bad} - bad\n        if not more:\n            return bad\n        bad.update(more)",
+    "tests": "deps = {\"s\":set(),\"d\":{\"s\"},\"q\":{\"s\"},\"t\":{\"q\",\"d\"},\"ui\":set()}\nassert stale(deps, {\"s\"}) == {\"s\",\"d\",\"q\",\"t\"}\nassert stale(deps, {\"d\"}) == {\"d\",\"t\"}\nassert stale({\"a\":{\"b\"},\"b\":{\"a\"}}, {\"b\"}) == {\"a\",\"b\"}",
+    "stretch": "给每项任务附上重跑成本。令 s、d、q、t、ui 各耗 1、5、4、2、3 个预算单位，比较只改 d 和改 s。",
+    "check": "只改 d 需 7 个单位，改 s 需 12 个单位，保留 ui 均省去 3 个单位。"
   },
   {
     "n": 38,
-    "title": "估算每个词元的 KV 开销",
-    "goal": "从层数、KV 头数、头维度和精度算出每条序列的字节数。",
-    "why": "每层的每个 KV 头都要存一个键和一个值，所以元素数要乘二。先算单个词元，再乘上下文长度。这里假定各层结构相同，不计页表和量化元数据。",
+    "title": "为每个角色裁剪上下文",
+    "goal": "从同一份工单生成不同的只读输入副本。",
+    "why": "测试人员需要门槛与预期行为，开发人员还需要模块名。把草稿、其他工单的评论一起送给所有角色会浪费上下文。这里只模拟字段选择，访问权限应由独立系统校验。",
     "fig": [
-      "标准稠密 KV",
-      "32 层 × 8 个头",
-      "每头 2 × 128 个数",
-      "每个数 2 字节",
-      "每词元 128 KiB"
+      "构造 QA 的输入",
+      "工单共有 5 项",
+      "保留编号与规则",
+      "去掉模块和草稿"
     ],
-    "task": "实现 kv(layers, heads, dim, width, tokens)，前四项为正整数，width 是元素字节数，tokens 是非负整数。返回总字节数，非法输入抛 ValueError。",
-    "code": "def kv(layers, heads, dim, width, tokens):\n    if any(type(x) is not int for x in (layers, heads, dim, width, tokens)):\n        raise ValueError(\"integers required\")\n    if min(layers, heads, dim, width) <= 0 or tokens < 0:\n        raise ValueError(\"bad KV shape\")\n    per_token = 2*layers*heads*dim*width\n    return per_token*tokens",
-    "tests": "assert kv(32, 8, 128, 2, 1) == 128*1024\nassert kv(32, 8, 128, 2, 4096) == 512*1024**2\nassert kv(1, 1, 1, 2, 0) == 0\ntry:\n    kv(1.5, 1, 1, 1, 1)\nexcept ValueError:\n    pass\nelse:\n    raise AssertionError(\"fractional layers\")",
-    "stretch": "把元素改成 1 字节，另按每 128 个元素附 2 字节缩放因子估算。",
-    "check": "4096 个词元的数据区为 256 MiB，若采用题设分组，缩放因子再占 4 MiB。"
+    "task": "实现 context(ticket, role)。工单字段值均为标量。QA 取 id、cents、inclusive，Dev 再取 module，忽略缺失字段，未知角色返回空字典。",
+    "code": "def context(ticket, role):\n    base = [\"id\", \"cents\", \"inclusive\"]\n    # 按角色选择明确列出的字段\n    keys = {\"QA\":base, \"Dev\":base + [\"module\"]}.get(role, [])\n    return {k: ticket[k] for k in keys if k in ticket}",
+    "tests": "ticket = {\"id\":\"T7\",\"cents\":10000,\"inclusive\":True,\"module\":\"fee\",\"draft\":\"v1\"}\nassert context(ticket,\"QA\") == {\"id\":\"T7\",\"cents\":10000,\"inclusive\":True}\nassert context(ticket,\"Dev\")[\"module\"] == \"fee\"\nassert context(ticket,\"Guest\") == {}",
+    "stretch": "遇到缺失的必需字段就返回 None，避免 Agent 带着半份需求继续工作。",
+    "check": "一份缺 module 的完整规则仍能交给 QA，交给 Dev 时应返回 None。"
   },
   {
     "n": 39,
-    "title": "用 GQA 共享键和值",
-    "goal": "给查询头分组，量化 MHA、GQA、MQA 的缓存差异。",
-    "why": "多个查询头可以读取同一组键和值。在连续均分的布局中，32 个查询头配 8 个 KV 头，每 4 个查询头映射到同一个 KV 头。查询头数量没有跟着减少。",
+    "title": "给输出留足上下文空间",
+    "goal": "把窗口拆成固定输入、证据片段和预留输出三部分。",
+    "why": "教学模型的窗口有 128 个词元，固定指令占 24 个，预留 40 个给输出，就只剩 64 个装证据。每条证据占 16 个词元，截断半条可能漏掉例外条件，所以只收完整片段。",
     "fig": [
-      "按查询头编号分组",
-      "32 个查询头",
-      "每组 4 个",
-      "编号 4 至 7",
-      "共用 KV 头 1"
+      "词元预算",
+      "总量 128",
+      "扣除 24 与 40",
+      "证据剩 64",
+      "装下 4 条"
     ],
-    "task": "实现 groups(q, k)。输入正整数查询头数和 KV 头数，按连续等分方式返回每个查询头对应的零起始 KV 头编号。无法均分时抛 ValueError。",
-    "code": "def groups(q, k):\n    if min(q, k) <= 0 or q % k:\n        raise ValueError(\"uneven groups\")\n    size = q//k\n    return [i//size for i in range(q)]",
-    "tests": "assert groups(8, 2) == [0]*4 + [1]*4\nassert groups(4, 1) == [0]*4\nassert groups(4, 4) == [0, 1, 2, 3]",
-    "stretch": "接入 D038 的函数，固定 32 个查询头，分别计算 32、8、1 个 KV 头的开销。",
-    "check": "其他维度与 D038 一致时，4096 个词元分别占 2048、512、64 MiB。"
+    "task": "实现 room(reserve)。reserve 是非负整数。按题设返回 (可用词元数, 可容纳的完整片段数)。固定指令加预留超过窗口时返回 None。",
+    "code": "def room(reserve):\n    free = 128 - 24 - reserve\n    if free < 0:\n        return None\n    return free, free // 16  # 只保留完整证据",
+    "tests": "assert room(40) == (64,4)\nassert room(41) == (63,3)\nassert room(104) == (0,0)\nassert room(105) is None",
+    "stretch": "把片段改为每条 15 个词元，片段之间另需 1 个分隔词元。写出 63 和 62 个可用词元时的容量。",
+    "check": "4 条总长为 60 加 3 个分隔词元。63 可放 4 条，62 只能放 3 条。"
   },
   {
     "n": 40,
-    "title": "反求显存允许的并发",
-    "goal": "扣除权重、运行时与安全余量，给出保守的整条序列容量。",
-    "why": "显存只有一部分能给 KV 使用。若为每个请求预留完整上下文，剩下的零头可能放不下一条序列。这个静态上限不代表延迟目标下也能服务同样多的请求。",
+    "title": "对照两种证据选择策略",
+    "goal": "在变长片段中比较按优先级选取和最大化总相关分。",
+    "why": "窗口只剩 6 个词元。第一条长 6、得 7 分，后两条各长 3、各得 4 分。若相关分能相加，优先选择第一条会比后两条合计少 1 分。先用小样本验证这个差距。",
     "fig": [
-      "24 GiB 设备",
-      "扣除 18 GiB 固定项",
-      "留给 KV 6144 MiB",
-      "每条占 512 MiB",
-      "最多 12 条"
+      "容量 6",
+      "单条长 6 得 7 分",
+      "两条各长 3",
+      "合计可得 8 分"
     ],
-    "task": "实现 capacity(total, fixed, per)。全部采用 MiB，fixed 是固定开销列表，per 为正数。固定项已超额返回 None，否则返回可容纳的整数条数。",
-    "code": "def capacity(total, fixed, per):\n    free = total-sum(fixed)\n    if free < 0:\n        return None\n    return int(free//per)",
-    "tests": "assert capacity(24576, [14336, 3072, 1024], 512) == 12\nassert capacity(100, [101], 1) is None\nassert capacity(100, [100], 1) == 0",
-    "stretch": "允许两种上下文长度混排。先为 3 条 8192 词元长请求预留，再装入 4096 词元短请求。",
-    "check": "6 GiB 的 KV 预算可以装 3 长加 6 短。再加一条短请求会超出 512 MiB。"
+    "task": "实现 select_docs(rows, cap)。rows 为至多 12 个 (词元数, 相关分) 正整数对，cap 为非负容量。返回 (按原顺序能放就放的总分, 枚举子集的最高总分)。每条至多用一次。",
+    "code": "from itertools import combinations\n\ndef select_docs(rows, cap):\n    left, greedy, best = cap, 0, 0\n    for size, score in rows:\n        if size <= left:\n            left -= size\n            greedy += score\n    # 只对小样本穷举，给简单策略提供对照\n    for k in range(1, len(rows)+1):\n        for group in combinations(rows, k):\n            if sum(x[0] for x in group) <= cap:\n                best = max(best, sum(x[1] for x in group))\n    return greedy, best",
+    "tests": "assert select_docs([(6,7),(3,4),(3,4)],6) == (7,8)\nassert select_docs([(6,7),(3,4)],3) == (4,4)\nassert select_docs([],0) == (0,0)",
+    "stretch": "用倒序更新的一维动态规划代替子集枚举，对照容量 0 至 6。",
+    "check": "样例各容量的最优分应为 [0,0,0,4,4,4,8]，一条材料不能重复使用。"
   },
   {
     "n": 41,
-    "title": "用页表定位 KV",
-    "goal": "将逻辑位置翻译为非连续物理槽，统计尾页浪费。",
-    "why": "一条序列可以分散到多张物理页。用逻辑位置除以页长，商是页表下标，余数是页内偏移。即使最后一页只用一个槽，也要占用整页。",
+    "title": "隔离并行任务的工作副本",
+    "goal": "用嵌套配置验证一个分支的本地修改不会影响另一个分支。",
+    "why": "开发 Agent 和测试 Agent 共用一个嵌套字典，浅复制只会新建外层字典。开发修改内部列表时，测试可能读到尚未确认的修改。用深复制模拟独立工作副本，真实进程隔离还需运行环境支持。",
     "fig": [
-      "页长 4，页表 [5,2]",
-      "逻辑位置 6",
-      "逻辑页 1，偏移 2",
-      "物理页 2",
-      "物理槽 10"
+      "同一基线",
+      "开发副本加一条",
+      "测试副本仍为空",
+      "基线仍为空"
     ],
-    "task": "实现 locate(n, pages, size)，pages 为恰好够用的不重复物理页号列表，size 为正整数页长。返回前 n 个位置的物理槽列表和尾部空槽数。",
-    "code": "def locate(n, pages, size):\n    slots = []\n    for i in range(n):\n        page, offset = divmod(i, size)\n        slots.append(pages[page]*size + offset)\n    return slots, len(pages)*size-n",
-    "tests": "assert locate(7, [5, 2], 4) == ([20, 21, 22, 23, 8, 9, 10], 1)\nassert locate(0, [], 4) == ([], 0)\nassert locate(4, [0], 4)[1] == 0",
-    "stretch": "对长度 [1,16,17,31] 的四条序列分配独立的 16 槽页，验证物理槽没有碰撞。",
-    "check": "四条序列共需 6 页，65 个有效槽和 31 个空槽。"
+    "task": "实现 fork_views(base, roles)。base 为仅含字典、列表和标量的嵌套字典，roles 是互异角色名列表。返回角色到独立深副本的字典。",
+    "code": "from copy import deepcopy\n\ndef fork_views(base, roles):\n    # 每个角色都从同一基线独立复制\n    return {name: deepcopy(base) for name in roles}",
+    "tests": "base = {\"fee\":{\"notes\":[]}}\nviews = fork_views(base, [\"Dev\",\"QA\"])\nviews[\"Dev\"][\"fee\"][\"notes\"].append(\"edit\")\nassert views[\"QA\"][\"fee\"][\"notes\"] == []\nassert base == {\"fee\":{\"notes\":[]}}\nassert fork_views(base, []) == {}",
+    "stretch": "写一个浅复制版本，用同样的输入对照两个角色的 notes 是否指向同一对象。",
+    "check": "浅复制下两个列表的 is 比较为 True，深复制为 False。"
   },
   {
     "n": 42,
-    "title": "计算可复用的前缀页",
-    "goal": "按完整页计算缓存命中，并隔离不同模型版本。",
-    "why": "前缀缓存要求此前的上下文也一致。两个请求中间出现一个不同词元，后面即使有相同片段也不能直接照搬。本题只复用整页并用版本标签隔离不兼容的键值。",
+    "title": "合并两个分支的修改",
+    "goal": "用基线判定单边改动、相同改动和冲突，避免后写覆盖。",
+    "why": "门槛原为 100。一个分支改为 80，另一个仍为 100 时可以采纳 80。如果另一边也改了且写成 90，就保留原值并把冲突列给人看。",
     "fig": [
-      "页长 4 的命中",
-      "前 6 个词元相同",
-      "只有 1 个完整页",
-      "复用 4 个词元"
+      "同字段分歧",
+      "基线 100",
+      "左 80 与右 90",
+      "保留 100 待复核"
     ],
-    "task": "实现 hit(a, b, size, same_version)。a、b 为词元 ID 列表，size 为正整数。版本相同才计算最长公共前缀中可复用的整页词元数。",
-    "code": "def hit(a, b, size, same_version):\n    if not same_version:\n        return 0\n    n = 0\n    for left, right in zip(a, b):\n        if left != right:\n            break\n        n += 1\n    return n//size*size",
-    "tests": "x = list(range(9))\nassert hit(x, x[:6]+[99, 7], 4, True) == 4\nassert hit(x, x, 4, False) == 0\nassert hit(x, [9, 1, 2, 3], 2, True) == 0",
-    "stretch": "把版本标签扩展到模型、适配器和租户组成的三元组。变更任一项时拒绝复用。",
-    "check": "相同标签、9 个相同词元时可复用 8 个。改变租户后同一输入的复用量应为 0。"
+    "task": "实现 reconcile(base, left, right)。三个字典键完全相同，键为字符串、值为标量。返回 (合并字典, 排序的冲突键列表)，冲突字段保留基线。",
+    "code": "def reconcile(base, left, right):\n    out, conflicts = dict(base), []\n    for k, old in base.items():\n        a, b = left[k], right[k]\n        if a == b or b == old:\n            out[k] = a\n        elif a == old:\n            out[k] = b\n        else:\n            conflicts.append(k)  # 双方各自修改且结果不一致\n    return out, sorted(conflicts)",
+    "tests": "assert reconcile({\"x\":100},{\"x\":80},{\"x\":90}) == ({\"x\":100},[\"x\"])\nassert reconcile({\"x\":1,\"y\":2},{\"x\":3,\"y\":2},{\"x\":1,\"y\":4}) == ({\"x\":3,\"y\":4},[])\nassert reconcile({\"x\":1},{\"x\":3},{\"x\":3}) == ({\"x\":3},[])",
+    "stretch": "给冲突字段附上 (原值, 左值, 右值)，让复核人看到变更依据。",
+    "check": "示例应产出 x 对应的 (100,80,90)，单边修改不会进入复核清单。"
   },
   {
     "n": 43,
-    "title": "共享尾页的写时复制",
-    "goal": "模拟一条生成分支追加新词元时的尾页隔离。",
-    "why": "两个分支共用半满的尾页时，直接写入会污染另一条序列。写入方先复制旧内容再追加，唯一持有者则可以原地写。页池不足时要保留原始数据。",
+    "title": "按工单和版本检索记忆",
+    "goal": "只复用同一工单、相同需求版本且尚未到期的历史片段。",
+    "why": "昨晚的总结写着“满 100”，今天需求已经降到 80。旧总结即使尚未过期，也不能给新版工单提供依据。先按工单和版本过滤，再检查失效时间。",
     "fig": [
-      "两条序列共享尾页",
-      "旧页 [7,8]",
-      "复制给写入方",
-      "追加 9",
-      "另一方仍为 [7,8]"
+      "取回 T7 的记忆",
+      "排除其他工单",
+      "只保留第 2 版",
+      "排除已到期条目"
     ],
-    "task": "实现 append_tail(page, refs, free, token)。假定尾页有空槽，引用数为正。独占时原地追加，共享时复制并扣一张空页。返回写入方页和剩余空页数，无法复制时返回 None。",
-    "code": "def append_tail(page, refs, free, token):\n    if refs > 1:\n        if free == 0:\n            return None\n        page = page.copy()\n        free -= 1\n    page.append(token)\n    return page, free",
-    "tests": "p = [7, 8]\nassert append_tail(p, 2, 1, 9) == ([7, 8, 9], 0)\nassert append_tail(p, 2, 0, 5) is None and p == [7, 8]\nassert append_tail(p, 1, 0, 6)[0] is p and p[-1] == 6",
-    "stretch": "显式记录旧页引用数，追加成功才减一，失败不得修改。",
-    "check": "初始引用数为 2，复制成功后旧页引用数为 1。无空页时应保持 2。"
+    "task": "实现 recall(rows, ticket, rev, now)。每行是 (工单号, 版本号, 到期时刻, 文本)，时刻为同一时钟的整数秒。返回原顺序文本列表，到期一刻即无效。",
+    "code": "def recall(rows, ticket, rev, now):\n    # 先区分任务与版本，再判断有效期\n    return [text for key, version, expiry, text in rows\n            if (key,version) == (ticket,rev) and now < expiry]",
+    "tests": "rows = [(\"T7\",1,99,\"旧\"),(\"T7\",2,10,\"到期\"),(\"T8\",2,99,\"别单\"),(\"T7\",2,11,\"新\")]\nassert recall(rows,\"T7\",2,10) == [\"新\"]\nassert recall(rows,\"T7\",2,11) == []\nassert recall(rows,\"T7\",2,9) == [\"到期\",\"新\"]",
+    "stretch": "相同文本只保留第一次有效出现的位置，试试一条过期记录后跟同文有效记录。",
+    "check": "过期的“新”不能挡住有效的“新”，连续两条有效的“新”只返回一次。"
   },
   {
     "n": 44,
-    "title": "审计共享页的释放顺序",
-    "goal": "跟踪多条序列释放时的引用计数，防止重复回收。",
-    "why": "释放一条请求只会减少它引用的页计数。直到最后一位使用者离开，共享页才能回池。把请求从活动表移除后，重复到达的取消事件就不会再次释放页面。",
+    "title": "压缩交接记录并保留证据",
+    "goal": "把长对话压成逐项结论，给每个保留的结论附上可追溯的证据编号。",
+    "why": "需求摘要先写“满 100”，随后根据新确认改为“满 80”。如果只保留结论，开发无法确认依据。保留同一字段最后一次有证据的记录，并列出仍缺证据的字段。",
     "fig": [
-      "页 0 同时属于 A 和 B",
-      "初始引用数 2",
-      "释放 A 后为 1",
-      "再次释放 A 仍为 1",
-      "释放 B 后归零"
+      "门槛的两次确认",
+      "记录 A 说 100",
+      "记录 B 说 80",
+      "摘要保留 80 与 B"
     ],
-    "task": "实现 release(tables, order)。输入请求 ID 到物理页号列表的映射和释放顺序，按步返回本次回收的页号列表，保留原页表顺序。忽略未知请求，不改输入。",
-    "code": "from collections import Counter\n\ndef release(tables, order):\n    live = tables.copy()\n    refs = Counter(p for pages in live.values() for p in pages)\n    result = []\n    for rid in order:\n        pages = live.pop(rid, [])\n        refs.subtract(pages)\n        result.append([p for p in pages if refs[p] == 0])\n    return result",
-    "tests": "t = {\"A\": [0, 1], \"B\": [0, 2]}\nassert release(t, \"AAB\") == [[1], [], [0, 2]]\nassert release(t, \"BA\") == [[2], [0, 1]]\nassert release({}, \"Z\") == [[]]",
-    "stretch": "给三条请求添加第二张共享页，枚举全部释放顺序，核对每个物理页只回收一次。",
-    "check": "两请求示例无论谁先结束，回收总数都是 3。提交三请求的六种顺序测试。"
+    "task": "实现 handoff(events, required)。事件按时间正序列出 (字段, 值, 证据编号)，空字符串代表无证据。只采纳必需字段中有证据的事件。返回 (字段到最新有效的值与编号二元组的字典, 排序的缺失字段列表)，required 为集合。",
+    "code": "def handoff(events, required):\n    summary = {}\n    for field, value, source in events:\n        if field in required and source:\n            # 保留有效结论及其依据，忽略无据猜测\n            summary[field] = (value, source)\n    return summary, sorted(required - summary.keys())",
+    "tests": "rows = [(\"min\",100,\"A\"),(\"min\",80,\"B\"),(\"min\",50,\"\"),(\"memo\",\"ok\",\"C\")]\nassert handoff(rows,{\"min\",\"eq\"}) == ({\"min\":(80,\"B\")},[\"eq\"])\nassert handoff([(\"eq\",False,\"Z\")],{\"eq\"}) == ({\"eq\":(False,\"Z\")},[])\nassert handoff([],set()) == ({},[])",
+    "stretch": "为有多个不同有效值的字段加一条“曾有分歧”提示，保留所有相关证据编号。",
+    "check": "示例只标记 min，列出 A、B 两项，忽略没有依据的 50。"
   },
   {
     "n": 45,
-    "title": "量出静态批的空转",
-    "goal": "对同一组生成长度比较原始顺序与按长度分桶的空转槽数。",
-    "why": "静态批要等最长的序列生成结束才换批。长度 1 和 7 放在一起，短序列结束后还要空等 6 轮。分桶可以减少等待，但在线请求的最终长度通常未知。",
+    "title": "逐页发现工具目录",
+    "goal": "用分页模拟 MCP 的工具发现，识别整除和空目录的结束条件。",
+    "why": "协调器要先发现可用工具，才能决定如何分工。这里用列表切片模拟目录分页，17 个工具按每页 4 个分成 5 页。真实 MCP 客户端应跟随服务端返回的游标，不能自行推算下一页的位置。",
     "fig": [
-      "两条序列一批",
-      "长度 1 和 7",
-      "运行 7 轮",
-      "共 14 个槽",
-      "6 个槽空转"
+      "工具发现",
+      "17 个工具",
+      "每页 4 个",
+      "共 5 页",
+      "最后 1 个"
     ],
-    "task": "实现 wasted(lengths, width)。把正整数长度列表按原顺序分成固定批宽的小组，末批只计实际成员。返回所有组内部的空转槽总数。",
-    "code": "def wasted(lengths, width):\n    idle = 0\n    for i in range(0, len(lengths), width):\n        batch = lengths[i:i+width]\n        idle += max(batch)*len(batch)-sum(batch)\n    return idle",
-    "tests": "x = [1, 7, 2, 6]\nassert wasted(x, 2) == 10\nassert wasted(sorted(x), 2) == 2\nassert wasted([3], 2) == 0",
-    "stretch": "枚举四条请求的所有排列，找出最小和最大空转槽数。",
-    "check": "最优为 2，最差为 10。所有排列都产出 16 个有效词元。"
+    "task": "实现 pages(names, size)。names 为按顺序排列的工具名列表，size 是正整数。返回由非空分页列表组成的列表，空目录返回空列表。",
+    "code": "def pages(names, size):\n    # 本地固定页长只用于演示分页\n    return [names[i:i+size] for i in range(0, len(names), size)]",
+    "tests": "names = [f\"tool{i}\" for i in range(17)]\nassert [len(x) for x in pages(names,4)] == [4,4,4,4,1]\nassert pages([\"a\",\"b\"],1) == [[\"a\"],[\"b\"]]\nassert pages([],4) == []",
+    "stretch": "把数据换成游标到 (本页名称列表, 下一游标) 的映射，两页分别放 2 个和 1 个名称，从 start 读到 None，已见过的游标再次出现时停止并报错。",
+    "check": "正常两页合计返回 3 个名称。start 指向自身的异常目录在第二次读取前被拦下。"
   },
   {
     "n": 46,
-    "title": "连续批处理的逐轮补位",
-    "goal": "模拟请求结束后立即补位，记录每条请求的首轮与末轮。",
-    "why": "把每个解码槽看成一个可独立释放的工位。一条请求完成后，下一轮即可调入等待者。每轮成本相同是本题的简化条件，实际批内上下文长度仍会影响耗时。",
+    "title": "在工具调用前校验参数",
+    "goal": "把简化版参数契约落实为字段、类型和范围检查。",
+    "why": "MCP 工具可用 inputSchema 描述参数。这里手写一个本地报价工具的契约，只收整数分和布尔开关。缺字段、多字段和用 True 冒充 1 分都要在计算前暴露。",
     "fig": [
-      "两槽按顺序补位",
-      "首轮装入 1 和 7",
-      "第 2 轮装入 2",
-      "第 4 轮装入 6",
-      "第 9 轮全部完成"
+      "检查报价输入",
+      "核对字段集合",
+      "验证类型",
+      "金额不得为负"
     ],
-    "task": "实现 rolling(lengths, width)。所有请求在开始前就绪，每个占一个槽，每轮生成一个词元。依次选最早空闲槽，按输入顺序返回各请求从 1 开始的 (首轮,末轮)。",
-    "code": "def rolling(lengths, width):\n    end = [0]*width\n    spans = []\n    for n in lengths:\n        slot = min(range(width), key=end.__getitem__)\n        start = end[slot]+1\n        end[slot] += n\n        spans.append((start, end[slot]))\n    return spans",
-    "tests": "assert rolling([1, 7, 2, 6], 2) == [(1, 1), (1, 7), (2, 3), (4, 9)]\nassert rolling([], 1) == []\nassert rolling([2, 3], 1) == [(1, 2), (3, 5)]",
-    "stretch": "用 D045 的静态批计算相同队列所需轮数，再将输入顺序改成 [1,2,6,7]。",
-    "check": "原顺序静态批需 13 轮，连续批需 9 轮。新顺序下两种策略都需 9 轮。"
+    "task": "实现 valid_quote(args)。输入可能是任意 JSON 值。仅当它是恰含 amount、free 的字典，amount 是非负整数且 free 是布尔值时返回 True。不需要完整 JSON Schema 库。",
+    "code": "def valid_quote(args):\n    if not isinstance(args, dict) or set(args) != {\"amount\",\"free\"}:\n        return False\n    # 严格区分整数与布尔值\n    return (type(args[\"amount\"]) is int and args[\"amount\"] >= 0\n            and type(args[\"free\"]) is bool)",
+    "tests": "assert valid_quote({\"amount\":0,\"free\":False})\nassert not valid_quote({\"amount\":True,\"free\":True})\nassert not valid_quote({\"amount\":3,\"free\":False,\"memo\":\"x\"})\nassert not valid_quote(None)",
+    "stretch": "返回错误类别而非单个布尔值，按结构、字段、类型、范围的顺序给出首个错误。",
+    "check": "列表、空字典、布尔金额、负金额四个反例应得到四种不同的错误类别。"
   },
   {
     "n": 47,
-    "title": "同时限制批宽与 KV 页数",
-    "goal": "把候选请求分成可运行、暂时等待和永远超额三类。",
-    "why": "一个空闲解码槽未必能容纳一条长上下文。按最大长度预留整页能提前发现单请求超额。只因其他请求占用而放不下时，则可等资源释放。",
+    "title": "把调用请求路由到本地函数",
+    "goal": "用固定注册表把工具名映射到无副作用的模拟操作。",
+    "why": "模型可以提出一个工具名，但宿主程序决定支持哪些操作。本题只允许读取工单金额和查询工单版本。陌生名称或不存在的工单需要返回清晰错误，避免把空值当作免费。",
     "fig": [
-      "4 张空页，页长 4",
-      "长度 9 占 3 页",
-      "长度 5 暂等",
-      "长度 4 占 1 页"
+      "调用 read_limit",
+      "查本地工具表",
+      "找到 T7",
+      "返回 10000 分"
     ],
-    "task": "实现 admit(lengths, width, pool, size)，pool 为初始空页总数，size 为页长。输入为正整数长度列表，允许跳过放不下的请求。按顺序返回 run、wait、reject 标签。",
-    "code": "def admit(lengths, width, pool, size):\n    free = pool\n    result = []\n    for n in lengths:\n        need = (n+size-1)//size\n        if need > pool:\n            result.append(\"reject\")\n        elif need > free or not width:\n            result.append(\"wait\")\n        else:\n            result.append(\"run\")\n            width -= 1\n            free -= need\n    return result",
-    "tests": "assert admit([9, 5, 4], 3, 4, 4) == [\"run\", \"wait\", \"run\"]\nassert admit([17, 4, 1], 1, 4, 4) == [\"reject\", \"run\", \"wait\"]",
-    "stretch": "让第一条已运行请求结束，重新判断所有等待者。对单请求超额者禁止自动重试。",
-    "check": "长度 9 的请求归还 3 页后，长度 5 的请求可以运行。长度 17 仍然超额。"
+    "task": "实现 invoke(name, key, tickets)。tickets 将工单号映射为含 cents 与 rev 的字典。read_limit 取 cents，read_rev 取 rev。成功返回 (\"ok\", 值)，先查工具再查工单，失败分别返回 (\"tool\", None) 或 (\"ticket\", None)。",
+    "code": "def invoke(name, key, tickets):\n    # 只查预先注册的纯函数\n    tools = {\"read_limit\":lambda t: t[\"cents\"], \"read_rev\":lambda t: t[\"rev\"]}\n    if name not in tools:\n        return \"tool\", None\n    if key not in tickets:\n        return \"ticket\", None\n    return \"ok\", tools[name](tickets[key])",
+    "tests": "tickets = {\"T7\":{\"cents\":10000,\"rev\":2}}\nassert invoke(\"read_limit\",\"T7\",tickets) == (\"ok\",10000)\nassert invoke(\"read_rev\",\"T8\",tickets) == (\"ticket\",None)\nassert invoke(\"other\",\"T8\",tickets) == (\"tool\",None)",
+    "stretch": "加一个 read_rule 工具，把门槛与版本作为一个二元组返回。",
+    "check": "T7 应返回 (\"ok\", (10000,2))，旧工具的三条断言仍通过。"
   },
   {
     "n": 48,
-    "title": "用等待时间修正短任务优先",
-    "goal": "给候选请求加上等待折扣，找出长任务何时获得服务。",
-    "why": "持续有短任务到达时，纯最短优先可能让长请求一直等待。每等待一轮就降低一个单位的排序分数，低分优先，同分先到，长请求最终会被选中。",
+    "title": "区分协议错误与工具失败",
+    "goal": "对本地模拟的 MCP 回包分类，避免把执行失败当作成功。",
+    "why": "调用消息送达，并不能证明工具完成了工作。MCP 工具执行失败可在结果中标记 isError，协议层错误则有独立的 error。练习只处理这两个字段及一个简化结果体。",
     "fig": [
-      "一条长度 8 的长任务",
-      "第 0 轮得分 8",
-      "第 6 轮得分 2",
-      "第 7 轮与短任务同分",
-      "按先到规则获选"
+      "查看调用回包",
+      "外层没有 error",
+      "结果标记 isError",
+      "工具执行失败"
     ],
-    "task": "实现 pick(queue, now, discount)。队列元素为 (编号,到达轮,长度)，均已就绪。按长度减等待轮数乘折扣排序，其次按到达轮，再按编号。空队列返回 None。",
-    "code": "def pick(queue, now, discount):\n    if not queue:\n        return None\n    def rank(row):\n        rid, arrival, length = row\n        return length-(now-arrival)*discount, arrival, rid\n    return min(queue, key=rank)[0]",
-    "tests": "assert pick([(\"L\", 0, 8), (\"S\", 6, 1)], 6, 1) == \"S\"\nassert pick([(\"L\", 0, 8), (\"S\", 7, 1)], 7, 1) == \"L\"\nassert pick([], 0, 1) is None",
-    "stretch": "单槽非抢占，连续 20 轮每轮到一条长度 1 的任务，长任务第 0 轮就绪。比较折扣 0、0.5、1。",
-    "check": "长任务首次运行轮次应分别为 20、14、7。记录短请求为此多等了多久。"
+    "task": "实现 classify(reply)。输入为字典。含 error 键返回 protocol。否则 result 必须是含列表 content 的字典，可选 isError 必须是布尔值，结构不符返回 malformed。标记为真返回 tool，其他合格结果返回 ok。",
+    "code": "def classify(reply):\n    if \"error\" in reply:\n        return \"protocol\"\n    body = reply.get(\"result\")\n    if not isinstance(body, dict) or not isinstance(body.get(\"content\"), list):\n        return \"malformed\"\n    flag = body.get(\"isError\", False)  # 缺省按成功处理\n    if type(flag) is not bool:\n        return \"malformed\"\n    return \"tool\" if flag else \"ok\"",
+    "tests": "assert classify({\"result\":{\"content\":[],\"isError\":True}}) == \"tool\"\nassert classify({\"result\":{\"content\":[]}}) == \"ok\"\nassert classify({\"error\":{\"code\":-1}}) == \"protocol\"\nassert classify({\"result\":{\"content\":[],\"isError\":\"false\"}}) == \"malformed\"",
+    "stretch": "给四种结果各准备一份样本，批量统计结果，并写出可以继续解析内容的索引。",
+    "check": "四种类别各 1 次，按题中断言顺序仅下标 1 可继续解析。"
   },
   {
     "n": 49,
-    "title": "验证投机解码的草稿前缀",
-    "goal": "手写贪心验证器，找到第一个分歧并丢弃依赖错误前缀的后续词元。",
-    "why": "草稿模型先提出若干词元，目标模型一次给出各位置的贪心选择。首处分歧后，后续位置依赖的前缀已不成立。本题只验证贪心路径，随机采样还需要概率校正。",
+    "title": "用能力卡选择协作 Agent",
+    "goal": "对照 A2A 的能力发现思路，选出同时满足技能和输出格式的候选者。",
+    "why": "委托另一个 Agent 设计测试时，要确认它会做边界测试，且产出格式能被后续程序读取。本题把能力卡压缩为名称、技能、格式三个字段，筛出的候选人仍需独立授权。",
     "fig": [
-      "逐位核对",
-      "草稿 3,5,7",
-      "目标 3,9,7,2",
-      "接受首项 3",
-      "纠正为 9 后停止"
+      "委托测试设计",
+      "3 张能力卡",
+      "2 个会测边界",
+      "1 个能交 JSON"
     ],
-    "task": "实现 verify(draft, target)。target 比草稿 ID 列表多一个候补词元。返回接受的草稿个数和实际输出列表，首处分歧输出目标词元，全部匹配时再输出候补词元。",
-    "code": "def verify(draft, target):\n    if len(target) != len(draft)+1:\n        raise ValueError(\"missing target position\")\n    for i, token in enumerate(draft):\n        if token != target[i]:\n            return i, draft[:i]+[target[i]]\n    return len(draft), draft+[target[-1]]",
-    "tests": "assert verify([3, 5, 7], [3, 9, 7, 2]) == (1, [3, 9])\nassert verify([3, 5], [3, 5, 8]) == (2, [3, 5, 8])\nassert verify([], [4]) == (0, [4])",
-    "stretch": "加入结束词元 0，遇到它立即停止，不能再发候补词元。",
-    "check": "草稿 [3,0] 和目标 [3,0,8] 应只输出 [3,0]，接受数为 2。"
+    "task": "实现 candidates(cards, skill, mode)。cards 是 (互异名称, 技能集合, 输出格式集合) 列表。按名称排序返回同时满足两个条件的名称列表，采用精确匹配。",
+    "code": "def candidates(cards, skill, mode):\n    # 能力匹配只用于选择候选者\n    return sorted(name for name, skills, modes in cards\n                  if skill in skills and mode in modes)",
+    "tests": "cards = [(\"B\",{\"edge\"},{\"text\"}),(\"A\",{\"edge\"},{\"json\"}),(\"C\",{\"code\"},{\"json\"})]\nassert candidates(cards,\"edge\",\"json\") == [\"A\"]\nassert candidates(cards,\"edge\",\"csv\") == []\nassert candidates([],\"code\",\"json\") == []",
+    "stretch": "给 B 补上 JSON 格式，在两个合格候选中按待办数最少、名称最小选一个。",
+    "check": "A 和 B 的待办数为 4 和 2 时选 B，若都为 2 则选 A。"
   },
   {
     "n": 50,
-    "title": "找出投机解码的盈亏点",
-    "goal": "用每轮实际产出的词元数计算平均耗时，筛掉慢于普通解码的配置。",
-    "why": "每轮的草稿、验证和调度都有开销。接受数相同，验证耗时也可能不同。将所有轮次的耗时相加再除以总产出，能避免把长短轮次的单位成本简单平均。",
+    "title": "关联并发任务的乱序回包",
+    "goal": "区分会话、任务、消息三个编号，过滤错单与重复投递。",
+    "why": "同一个会话里，开发与测试可以有各自的任务。只按会话号收消息会串单，只取最后一条又可能覆盖不同进度。这里借用 A2A 的编号概念，在本地按任务筛选并按消息号去重。",
     "fig": [
-      "两轮都耗时 6 ms",
-      "第一轮产 1 个",
-      "第二轮产 3 个",
-      "总计 12 ms 产 4 个",
-      "每个 3 ms"
+      "目标会话 C 的 QA 任务",
+      "收到 4 条消息",
+      "排除错单与重复",
+      "保留 2 条"
     ],
-    "task": "实现 speculative(rounds, base)。每行是 (接受数,草稿毫秒,验证毫秒,调度毫秒)，每轮额外输出一个词元，无提前结束。返回每词元毫秒及相对基线毫秒 base 的速度倍数。空表返回 None。",
-    "code": "def speculative(rounds, base):\n    if not rounds:\n        return None\n    elapsed = sum(d+v+s for _, d, v, s in rounds)\n    produced = sum(a+1 for a, *_ in rounds)\n    cost = elapsed/produced\n    return cost, base/cost",
-    "tests": "assert speculative([(0, 1, 4, 1), (2, 1, 4, 1)], 4) == (3, 4/3)\nassert speculative([(0, 1, 4, 1)], 4)[1] < 1\nassert speculative([], 4) is None",
-    "stretch": "固定每轮共用 6 ms，普通解码每个 4 ms，求平均接受数的临界点并用 4 轮输入验证。",
-    "check": "平均每轮接受 0.5 个草稿时打平。低于该值时即使偶尔成功也可能更慢。"
+    "task": "实现 inbox(rows, context_id, task_id)。每条为 (会话号, 任务号, 消息号, 文本)。仅保留目标会话及任务的消息，同一消息号第一次出现的文本生效，按收到顺序返回文本列表。",
+    "code": "def inbox(rows, context_id, task_id):\n    seen, out = set(), []\n    for cid, tid, mid, text in rows:\n        # 先确认归属，再登记消息号\n        if (cid, tid) == (context_id, task_id) and mid not in seen:\n            seen.add(mid)\n            out.append(text)\n    return out",
+    "tests": "rows = [(\"C\",\"Dev\",1,\"别单\"),(\"C\",\"QA\",1,\"收到\"),(\"C\",\"QA\",1,\"重复\"),(\"C\",\"QA\",2,\"完成\")]\nassert inbox(rows,\"C\",\"QA\") == [\"收到\",\"完成\"]\nassert inbox(rows,\"D\",\"QA\") == []\nassert inbox(rows,\"C\",\"Dev\") == [\"别单\"]",
+    "stretch": "消息号重复但文本不一致时，额外返回冲突编号集合。",
+    "check": "QA 样例只有消息号 1 发生冲突，两条完全相同的消息重投时冲突集合应为空。"
   },
   {
     "n": 51,
-    "title": "只计入按时完成的请求",
-    "goal": "用固定观察窗口同时计算总吞吐与满足双重时延约束的有效吞吐。",
-    "why": "总吞吐会把排队太久的请求也算进去。若用户同时关心首词和完成时间，只有两项都达标才贡献有效吞吐。分母保持为完整窗口，不能只截取成功时段。",
+    "title": "验证交接的产物是否完整",
+    "goal": "按阶段和版本收齐独立产物，阻止旧报告混入新一轮验收。",
+    "why": "进度消息可以说“已完成”，下游仍需取得真正的结果文件。把补丁和测试报告视为有名称及版本的产物，只有本轮交付且引用唯一，协调器才能进入下一步。",
     "fig": [
-      "9 ms 的合成窗口",
-      "完成 4 条",
-      "1 条错过门槛",
-      "3 条达标",
-      "约 333 条每秒"
+      "第 2 版交付",
+      "补丁引用 P2",
+      "报告仍为 R1",
+      "缺少本轮报告"
     ],
-    "task": "实现 goodput(spans, window, first, total)。所有请求在时刻 0 到达，输入 (首词毫秒,完成毫秒) 列表和正毫秒窗口，所有记录都在窗口内。返回总请求每秒、双门槛以内请求每秒及未达标下标。",
-    "code": "def goodput(spans, window, first, total):\n    late = [i for i, (f, t) in enumerate(spans)\n            if f > first or t > total]\n    count = len(spans)\n    return 1000*count/window, 1000*(count-len(late))/window, late",
-    "tests": "x = [(1, 1), (1, 7), (2, 3), (4, 9)]\nassert goodput(x, 9, 3, 8) == (4000/9, 3000/9, [3])\nassert goodput([], 10, 1, 2) == (0, 0, [])\nassert goodput(x, 9, 1, 1)[2] == [1, 2, 3]",
-    "stretch": "分别收紧首词和完成门槛，生成四格对照表，保留未达标请求的下标。",
-    "check": "把门槛从 (3,8) 收紧为 (1,7) 后，只有前两条达标，总吞吐不变。"
+    "task": "实现 artifacts(rows, rev, need)。每行是 (产物名, 版本, 引用字符串)，need 为必需名称集合。忽略空引用和其他版本。返回 (缺失名称列表, 有多个不同引用的名称列表)，两者均按字母排序。",
+    "code": "def artifacts(rows, rev, need):\n    refs = {k:set() for k in need}\n    for key, version, ref in rows:\n        if key in refs and version == rev and ref:\n            refs[key].add(ref)  # 同一个引用重投只记一次\n    return (sorted(k for k in refs if not refs[k]),\n            sorted(k for k in refs if len(refs[k]) > 1))",
+    "tests": "need = {\"patch\",\"report\"}\nrows = [(\"patch\",2,\"P2\"),(\"report\",1,\"R1\"),(\"patch\",2,\"P2\")]\nassert artifacts(rows,2,need) == ([\"report\"],[])\nassert artifacts(rows+[(\"patch\",2,\"P3\"),(\"report\",2,\"R2\")],2,need) == ([],[\"patch\"])\nassert artifacts(rows,3,need) == ([\"patch\",\"report\"],[])",
+    "stretch": "加一个条件，报告明确引用本次唯一的补丁编号，编号不同则报告仍待更新。",
+    "check": "报告 R2 若基于 P1，遇到当前补丁 P2 时需要重测，改为引用 P2 后才通过。"
   },
   {
     "n": 52,
-    "title": "固定双引擎回放负载",
-    "goal": "给 vLLM 和 SGLang 生成相同的请求清单，校验内容指纹。",
-    "why": "如果两边各自随机生成请求，长短输入和前缀重复率都可能变。把输入、输出上限和到达时间写进同一份清单，连同摘要交给两边。真实运行还要固定分词器和采样设置。",
+    "title": "把协调器写成状态机",
+    "goal": "限制任务可走的状态路径，给违规跳步标出序号。",
+    "why": "派发任务后，协调器可能收到“缺需求”“已补齐”“已完成”等事件。把允许的变化写成表，终态不再接受普通事件，就能在回放中发现重复完成或跳过必需步骤。",
     "fig": [
-      "一次生成，两边回放",
-      "种子 42",
-      "逐行编码请求",
-      "计算 SHA256",
-      "核对两个输入摘要"
+      "一次澄清",
+      "开始执行",
+      "等待补充",
+      "恢复执行",
+      "提交结果"
     ],
-    "task": "实现 manifest(seed, n)。用独立随机数生成器创建 n 条 JSONL 记录，字段为 id、at_ms、ids、limit。每隔 5 ms 一条，输入长度随机取 2 或 8，词元在 1 至 99，输出上限 4。返回文本和其 UTF-8 的 SHA256 十六进制摘要。",
-    "code": "import json, hashlib, random\n\ndef manifest(seed, n):\n    rng = random.Random(seed)\n    lines = []\n    for i in range(n):\n        ids = [rng.randint(1, 99) for _ in range(rng.choice([2, 8]))]\n        lines.append(json.dumps(dict(id=i, at_ms=i*5, ids=ids, limit=4), sort_keys=True))\n    text = \"\".join(line+\"\\n\" for line in lines)\n    return text, hashlib.sha256(text.encode()).hexdigest()",
-    "tests": "import json, hashlib\ntext, digest = manifest(42, 12)\nrows = [json.loads(line) for line in text.splitlines()]\nassert len(rows) == 12 and rows[-1][\"at_ms\"] == 55\nassert digest == hashlib.sha256(text.encode()).hexdigest()\nassert manifest(0, 0)[0] == \"\"",
-    "stretch": "只改一条请求的首个输入词元，重新序列化，比较两份摘要。",
-    "check": "原清单应有 12 行，最后到达时间为 55 ms。改动后摘要不同，其他 11 行逐字一致。"
+    "task": "实现 replay(events)。初态 new，start 到 run，run 遇 ask 到 wait，wait 遇 answer 回 run，run 遇 finish 到 done。任何其他转换均停止，返回 (最后有效状态, 首个非法事件的零基索引)，合法到底时索引为 None。",
+    "code": "def replay(events):\n    edges = {(\"new\",\"start\"):\"run\", (\"run\",\"ask\"):\"wait\",\n             (\"wait\",\"answer\"):\"run\", (\"run\",\"finish\"):\"done\"}\n    state = \"new\"\n    for i, event in enumerate(events):\n        if (state,event) not in edges:\n            return state, i  # 保留错误前的最后状态\n        state = edges[state,event]\n    return state, None",
+    "tests": "assert replay([\"start\",\"ask\",\"answer\",\"finish\"]) == (\"done\",None)\nassert replay([\"start\",\"ask\",\"finish\"]) == (\"wait\",2)\nassert replay([\"start\",\"finish\",\"finish\"]) == (\"done\",2)\nassert replay([]) == (\"new\",None)",
+    "stretch": "从 run 或 wait 允许 cancel 到终态 stopped，测试取消后迟到的答复。",
+    "check": "start、ask、cancel、answer 的首个非法索引应为 3，状态保持 stopped。"
   },
   {
     "n": 53,
-    "title": "统一两套首词日志的单位",
-    "goal": "给两种模拟日志各写一个解析分支，统一为毫秒并拒绝猜单位。",
-    "why": "同样的 8 ms 可能被写成 0.008 秒。直接比较数字会制造千倍差距。这里用自定义字段练习，接入真实引擎时需要核对实际版本、单位和计时起点。",
+    "title": "等待并行分支会合",
+    "goal": "让协调器区分继续等待、进入联调、请人处理三种结果。",
+    "why": "开发分支已交付补丁，用例设计还在运行，此时联调必须等。若有分支明确失败，继续等待其他人并不能补上缺失产物。优先暴露失败，避免协调器一直轮询。",
     "fig": [
-      "首词字段对齐",
-      "A 记录 0.008 秒",
-      "乘以 1000",
-      "与 B 的 8 毫秒一致"
+      "并行分支",
+      "开发完成",
+      "用例等待中",
+      "暂不联调"
     ],
-    "task": "实现 normalize(schema, row)。A 读取 id、ttft_s、n，B 读取 rid、first_ms、count。统一返回 (编号,首词毫秒,生成数)。缺字段抛 KeyError，未知格式或非法时延抛 ValueError。",
-    "code": "from math import isfinite\n\ndef normalize(schema, row):\n    if schema == \"A\":\n        rid, ms, n = row[\"id\"], 1000*row[\"ttft_s\"], row[\"n\"]\n    elif schema == \"B\":\n        rid, ms, n = row[\"rid\"], row[\"first_ms\"], row[\"count\"]\n    else:\n        raise ValueError(\"unknown schema\")\n    if not isfinite(ms) or ms < 0:\n        raise ValueError(\"bad latency\")\n    return rid, ms, n",
-    "tests": "assert normalize(\"A\", dict(id=4, ttft_s=.008, n=7)) == (4, 8, 7)\nassert normalize(\"B\", dict(rid=4, first_ms=0, count=1)) == (4, 0, 1)\ntry:\n    normalize(\"A\", dict(id=1, ttft=8, n=1))\nexcept KeyError as e:\n    assert e.args == (\"ttft_s\",)\nelse:\n    raise AssertionError(\"missing units\")",
-    "stretch": "在日志外再附单位声明。若声明与字段命名冲突，返回包含请求编号的错误。",
-    "check": "0.008 秒转换为 8 ms。缺失单位的 ttft 字段必须被拒绝。"
+    "task": "实现 join(required, states)。required 是非空必需任务集合，states 映射到 done、run、fail 或未知值。任一必需状态失败或未知返回 review。未上报视作 run，全部完成返回 test，其余返回 wait。忽略多余任务。",
+    "code": "def join(required, states):\n    statuses = {states.get(key, \"run\") for key in required}\n    if statuses - {\"done\",\"run\"}:\n        return \"review\"  # 失败或无法解释的状态优先处理\n    return \"test\" if statuses == {\"done\"} else \"wait\"",
+    "tests": "need = {\"dev\",\"cases\"}\nassert join(need,{\"dev\":\"done\"}) == \"wait\"\nassert join(need,{\"cases\":\"fail\"}) == \"review\"\nassert join(need,{\"dev\":\"done\",\"cases\":\"done\",\"memo\":\"fail\"}) == \"test\"\nassert join(need,{\"dev\":\"?\"}) == \"review\"",
+    "stretch": "增加一个超时参数，等待满 30 秒后转人工，全部完成的任务不受影响。",
+    "check": "缺 cases 时第 29 秒为 wait，第 30 秒为 review。两项都完成时第 30 秒仍为 test。"
   },
   {
     "n": 54,
-    "title": "剔除预热并按 ID 配对",
-    "goal": "找出漏报、重复和仅一侧成功的请求，给出有效配对覆盖率。",
-    "why": "两套引擎完成请求的顺序可能不同，按行比较容易错配。只对清单中的正式 ID 计数，两边各出现一次才组成有效样本，覆盖率的分母始终是正式清单长度。",
+    "title": "限定只读查询的重试次数",
+    "goal": "区分暂时失败和确定失败，计算有限重试的等待预算。",
+    "why": "工单查询暂时超时，可以在第 1、2、4 秒的间隔后重试。字段缺失则需要修改输入。这里按预录结果模拟只读查询，不等待真实时间，也不把重试策略直接套到付款等有副作用的操作。",
     "fig": [
-      "三个正式 ID",
-      "左侧 1,2,3",
-      "右侧 2,1,2",
-      "仅 1 匹配一次",
-      "覆盖率三分之一"
+      "只读查询的退避",
+      "超时等 1 秒",
+      "再超时等 2 秒",
+      "第 3 次成功"
     ],
-    "task": "实现 pair(ids, left, right)。ids 是非空且唯一的正式编号列表，左右两侧是观察到的编号序列，清单外为预热。按清单顺序返回有效编号、异常编号到两侧次数的字典和覆盖率。",
-    "code": "from collections import Counter\n\ndef pair(ids, left, right):\n    a, b = Counter(left), Counter(right)\n    good = [i for i in ids if a[i] == b[i] == 1]\n    bad = {i: (a[i], b[i]) for i in ids if (a[i], b[i]) != (1, 1)}\n    return good, bad, len(good)/len(ids)",
-    "tests": "assert pair([1, 2, 3], [0, 1, 2, 3], [2, 1, 2]) == ([1], {2: (1, 2), 3: (1, 0)}, 1/3)\nassert pair([1, 2], [2, 1], [1, 2]) == ([1, 2], {}, 1)\nassert pair([1], [], [1])[2] == 0",
-    "stretch": "给每条记录加完成状态，分别统计缺失记录和明确返回的超时。",
-    "check": "示例中 2 重复、3 缺失。显式超时应进入失败统计，不能简单删行后宣称完整。"
+    "task": "实现 attempts(results, limit)。results 为预录的 ok、timeout、invalid 列表，limit 为正整数总尝试上限。仅 timeout 可继续，间隔依次为 1、2、4… 秒。返回 (实际尝试数, 实际等待总秒数, 最后结果)，无记录为 (0,0,None)，最后一次后不补等。",
+    "code": "def attempts(results, limit):\n    count, delay, last = 0, 0, None\n    for value in results[:limit]:\n        if count:\n            delay += 2 ** (count - 1)  # 只为真正发生的重试计时\n        count += 1\n        last = value\n        if last != \"timeout\":\n            break\n    return count, delay, last",
+    "tests": "seq = [\"timeout\",\"timeout\",\"ok\",\"timeout\"]\nassert attempts(seq,3) == (3,3,\"ok\")\nassert attempts(seq,2) == (2,1,\"timeout\")\nassert attempts([\"invalid\",\"ok\"],2) == (1,0,\"invalid\")\nassert attempts([],3) == (0,0,None)",
+    "stretch": "再加总等待上限 2 秒，若下一次会超预算就立即结束。",
+    "check": "连续两次超时后，不启动第 3 次。实际只等了 1 秒，不能把尚未发生的 2 秒计入。"
   },
   {
     "n": 55,
-    "title": "搜索延迟达标的压力档",
-    "goal": "在可能不单调的测量表中找到合格的最高到达速率。",
-    "why": "二分查找要求可行性存在单一分界。调度、批处理和测量噪声可能让高压档的 P95 反而下降。先扫描已测点并标出回落，避免把一次异常当成稳定容量。",
+    "title": "识别 Agent 之间的循环转交",
+    "goal": "给委派链加重复节点检测和最大转交次数，区分两类停止原因。",
+    "why": "协调器把任务交给开发，开发又让协调器重新分配同一份工作。若任务和版本未变，这种往返可能不断消耗调用预算。练习把同一条委派链中的角色重复视为异常。",
     "fig": [
-      "上限 100 ms",
-      "20 QPS 时 70 ms",
-      "30 QPS 时 130 ms",
-      "50 QPS 时 80 ms",
-      "标记异常并复测"
+      "相同任务的委派链",
+      "协调器交给开发",
+      "开发交还协调器",
+      "发现重复后暂停"
     ],
-    "task": "实现 scan(rows, limit)。输入不同请求速率的 (QPS,P95 毫秒) 列表，返回达标的最高 QPS 和按速率升序观察到 P95 下降的档位列表。无达标档时第一项为 None，仍返回回落档位列表。",
-    "code": "def scan(rows, limit):\n    data = sorted(rows)\n    feasible = [q for q, p in data if p <= limit]\n    drops = [q for (_, last), (q, p) in zip(data, data[1:]) if p < last]\n    return max(feasible, default=None), drops",
-    "tests": "x = [(10, 40), (20, 70), (30, 130), (40, 190)]\nassert scan(x, 100) == (20, [])\nassert scan(x+[(50, 80)], 100) == (50, [50])\nassert scan(x, 30) == (None, [])",
-    "stretch": "另写保守规则，从最低档开始遇到首次失败就停止。对异常表比较两种答案。",
-    "check": "异常表最高合格点是 50 QPS，连续达标只到 20 QPS。两者需要不同的复测。"
+    "task": "实现 guard(chain, limit)。chain 是同一任务同一版本的非空角色名列表，limit 是非负最大转交次数。起点不计转交。逐项检查，先判断是否超限，再查是否有重复角色。返回 (原因 depth、loop 或 ok, 已接纳的角色数)。",
+    "code": "def guard(chain, limit):\n    seen = set()\n    for i, role in enumerate(chain):\n        # 第 i 个下标恰好经历了 i 次转交\n        if i > limit:\n            return \"depth\", i\n        if role in seen:\n            return \"loop\", i\n        seen.add(role)\n    return \"ok\", len(seen)",
+    "tests": "assert guard([\"lead\",\"dev\",\"lead\"],2) == (\"loop\",2)\nassert guard([\"lead\",\"dev\",\"lead\"],1) == (\"depth\",2)\nassert guard([\"lead\"],0) == (\"ok\",1)",
+    "stretch": "改用 (角色, 版本) 识别重复。让同一个角色在需求更新后重新进入委派链。",
+    "check": "上限 2 次时，lead 第 1 版、dev 第 1 版、lead 第 2 版共 3 个节点都能接纳。"
   },
   {
     "n": 56,
-    "title": "用配对重采样估计波动",
-    "goal": "固定随机种子，计算两引擎逐轮相对吞吐差的百分位区间。",
-    "why": "同一轮的两次观测共享负载，重采样时要把它们一起抽取。先算每轮 B 相对 A 的变化，再有放回地抽整轮，观察均值的分布。五轮样本只适合演示不确定性。",
+    "title": "把异常变成一张人工决策单",
+    "goal": "按风险与证据状态分流，合并同一工单的多个暂停原因。",
+    "why": "测试失败、证据缺失与需要人工审批可能同时出现。逐项发通知会让一个人被同一张工单打断多次。把原因按固定顺序聚合，一次展示编号和需要解决的问题。",
     "fig": [
-      "一轮的相对变化",
-      "A 为 90 个每秒",
-      "B 为 99 个每秒",
-      "相对提高 10%",
-      "整轮一起重采样"
+      "汇总 T7 的异常",
+      "缺证据",
+      "测试失败",
+      "合成一张决策单"
     ],
-    "task": "实现 interval(pairs, seed)。非空列表中每项为同轮的 (A,B) 吞吐，A 为正。重采样 1000 次，每次抽原样本数，返回相对变化均值及排序后第 25、975 个均值，均为比例。",
-    "code": "from random import Random\nfrom statistics import fmean\n\ndef interval(pairs, seed):\n    rng = Random(seed)\n    delta = [(b-a)/a for a, b in pairs]\n    means = sorted(fmean(rng.choices(delta, k=len(delta))) for _ in range(1000))\n    return fmean(delta), means[24], means[974]",
-    "tests": "assert interval([(8, 10)], 7) == (.25, .25, .25)\nassert interval([(1, 1), (2, 2)], 9) == (0, 0, 0)\nm, lo, hi = interval([(10, 9), (10, 11)], 42)\nassert m == 0 and lo < 0 < hi",
-    "stretch": "固定种子 42，输入 [(90,99),(110,105),(95,102),(105,108),(100,101)]，比较保留与删去首轮的区间。",
-    "check": "全样本平均相对变化约 +3.34%。记录区间是否跨过 0，说明为何不能只删掉不喜欢的轮次。"
+    "task": "实现 decision(key, risk, refs, tests_ok)。risk 为 low 或 high，refs 是证据编号列表，tests_ok 是布尔值。依次检查高风险、空证据列表、测试失败，对应 approve、evidence、fix。返回 (工单号, 原因列表)，无异常返回 None。",
+    "code": "def decision(key, risk, refs, tests_ok):\n    checks = [(risk == \"high\",\"approve\"), (not refs,\"evidence\"),\n              (not tests_ok,\"fix\")]\n    reasons = [tag for active, tag in checks if active]\n    # 高风险即使通过测试也保留人工确认\n    return (key, reasons) if reasons else None",
+    "tests": "assert decision(\"T7\",\"low\",[],False) == (\"T7\",[\"evidence\",\"fix\"])\nassert decision(\"T8\",\"high\",[\"P\"],True) == (\"T8\",[\"approve\"])\nassert decision(\"T9\",\"low\",[\"R\"],True) is None",
+    "stretch": "对于风险字段缺失或值为 unknown 的工单，优先添加 clarify，并继续检查其他原因。",
+    "check": "风险未知、证据为空、测试通过时，原因列表恰为 [\"clarify\",\"evidence\"]。"
   },
   {
     "n": 57,
-    "title": "消除缓存命中率的干扰",
-    "goal": "按统一命中比例重算平均时延，分离负载组成与引擎差异。",
-    "why": "若命中只需 10 ms，未命中需要 100 ms，更多重复前缀自然会拉低均值。给两个引擎使用同一组命中权重再比较，才能看出各自分层均值的贡献。",
+    "title": "测算人的复核队列",
+    "goal": "估算每天固定复核窗口下能处理多少工单，以及有多少会积压。",
+    "why": "每天能用 60 分钟复核，每单 6 分钟，最多处理 10 单。即使所有 Agent 提前交付 14 单，当天也会剩 4 单。模型假定所有工单在复核开始前已就绪，且单次用时固定。",
     "fig": [
-      "相同的分层时延",
-      "命中 80% 得 28 ms",
-      "命中 20% 得 82 ms",
-      "统一为 50%",
-      "两者均为 55 ms"
+      "人工复核窗口",
+      "14 单等待",
+      "每单 6 分钟",
+      "完成 10 单",
+      "剩余 4 单"
     ],
-    "task": "实现 reweight(rows, rate)，每项为 (是否命中,毫秒)。返回原均值和按目标命中率重加权的均值。任一层无样本时返回 None 作为第二项，输入非空。",
-    "code": "from statistics import fmean\n\ndef reweight(rows, rate):\n    hits = [ms for hit, ms in rows if hit]\n    misses = [ms for hit, ms in rows if not hit]\n    raw = fmean(hits+misses)\n    if not hits or not misses:\n        return raw, None\n    return raw, rate*fmean(hits)+(1-rate)*fmean(misses)",
-    "tests": "h, m = (True, 10), (False, 100)\nassert reweight([h]*4+[m], .5) == (28, 55)\nassert reweight([h]+[m]*4, .5) == (82, 55)\nassert reweight([h], .5) == (10, None)",
-    "stretch": "把 B 的未命中时延改为 120 ms，再分别以 50% 和 90% 的目标命中率比较。",
-    "check": "统一为 50% 时 B 比 A 慢 10 ms，统一为 90% 时只慢 2 ms。"
+    "task": "实现 review_queue(arrivals, minutes, per_case)。每日新增量为非负整数列表，每天可用分钟数非负，每单用时为正整数。起始积压为零，未完成整单留到次日，空余分钟不结转。返回每日 (完成数, 日末积压数) 列表。",
+    "code": "def review_queue(arrivals, minutes, per_case):\n    capacity = minutes // per_case\n    backlog, report = 0, []\n    for new in arrivals:\n        backlog += new\n        done = min(backlog, capacity)  # 不能提前处理下一天的工单\n        backlog -= done\n        report.append((done, backlog))\n    return report",
+    "tests": "assert review_queue([14,4],60,6) == [(10,4),(8,0)]\nassert review_queue([0,12],60,6) == [(0,0),(10,2)]\nassert review_queue([3],5,6) == [(0,3)]",
+    "stretch": "把每日新增改为连续 5 天各 14 单，比较每单复核耗时 6 分钟和 4 分钟。",
+    "check": "第 5 天结束时，两种方案分别积压 20 和 0 单。另写一句说明怎样验证缩短复核时间没有牺牲质量。"
   },
   {
     "n": 58,
-    "title": "让选择器可以拒绝推荐",
-    "goal": "用时延、显存和有效吞吐的容差决定是否推荐某个引擎。",
-    "why": "先用硬门槛淘汰不可部署的方案，再比较合格方案的有效吞吐。若差距没有超过预设容差，保留两者并安排复测。容差是工程决策参数，不能代替统计检验。",
+    "title": "只向负责人推送状态变化",
+    "goal": "比较两次看板快照，过滤重复通知并报告已解决的异常。",
+    "why": "看板每分钟刷新，昨天就存在的等待项不必每分钟打一遍铃。新出现的异常、原因变化以及已经消除的异常值得提醒。比较两张完整快照，避免把数据漏采误认成问题解决。",
     "fig": [
-      "评估两个候选",
-      "检查 P95 上限",
-      "核对峰值显存",
-      "比较有效吞吐",
-      "差距过小则复测"
+      "两张完整快照",
+      "T7 原因相同",
+      "T8 新增异常",
+      "T9 已经解决"
     ],
-    "task": "实现 choose(rows, margin)。rows 为最多两个引擎名到 (P95 毫秒,峰值 GiB,有效每秒请求数) 的字典。上限 100 ms 和 24 GiB。两者合格时只有绝对差大于 margin 才选快者，否则返回 repeat。无合格者返回 None。",
-    "code": "def choose(rows, margin):\n    valid = [(g, name) for name, (p, mem, g) in rows.items()\n             if p <= 100 and mem <= 24]\n    valid.sort(reverse=True)\n    if not valid:\n        return None\n    if len(valid) == 2 and valid[0][0]-valid[1][0] <= margin:\n        return \"repeat\"\n    return valid[0][1]",
-    "tests": "assert choose({\"A\": (99, 24, 9), \"B\": (101, 20, 12)}, 1) == \"A\"\nassert choose({\"A\": (90, 24, 9), \"B\": (95, 20, 10)}, 1) == \"repeat\"\nassert choose({\"A\": (99, 25, 9)}, 1) is None",
-    "stretch": "把 D054 覆盖率作为前置条件。任何一侧未达到 100% 时先返回 incomplete。",
-    "check": "两者相差 1 且容差为 1 时要求复测。添入一条缺失请求后应优先报告 incomplete。"
+    "task": "实现 delta(before, after)。两份完整字典均以工单号为键、以异常原因字符串为值，只记录有问题的工单。返回三个按工单号排序的列表，依次为新增、变化、解决。",
+    "code": "def delta(before, after):\n    old, new = set(before), set(after)\n    # 同一工单要比较实际原因\n    changed = [k for k in old & new if before[k] != after[k]]\n    return sorted(new-old), sorted(changed), sorted(old-new)",
+    "tests": "a = {\"T7\":\"wait\",\"T9\":\"fix\"}\nb = {\"T7\":\"wait\",\"T8\":\"approve\"}\nassert delta(a,b) == ([\"T8\"],[],[\"T9\"])\nassert delta(a,{\"T7\":\"fix\",\"T9\":\"fix\"}) == ([],[\"T7\"],[])\nassert delta(a,a) == ([],[],[])",
+    "stretch": "新增 complete 标志。若本轮采集不完整，返回 None，保留上一份完整快照作为基准。",
+    "check": "空字典在完整采集下会将 T7、T9 标为解决。不完整时不得产生这两条通知。"
   },
   {
     "n": 59,
-    "title": "作品一 · 页级容量预测器",
-    "goal": "结合模型配置、上下文长度和分页规则，找出理想预算与整页预算首次分歧。",
-    "why": "单看总词元数会漏掉每条序列最后一页的空槽。把每条请求向上取整到页长，再乘单词元缓存字节数，能定位第一条因分页开销而无法装入的请求。这里不共享前缀。",
+    "title": "交付一条需求、开发与测试流水线",
+    "goal": "将模拟需求转成独立的边界用例，再用开发提交的规则生成实际结果。",
+    "why": "产品要求“满 100 元免运费”，开发却实现成“超过 100 元”。两种规则在 9999 分和 10001 分时一致，正好 10000 分时才会分歧。需求方定义预期，测试方独立比对。",
     "fig": [
-      "页长 4，预算 8 个槽",
-      "长度 5 实占 8 槽",
-      "再加入长度 1",
-      "理想共 6 槽",
-      "整页共需 12 槽"
+      "免运费工单 T7",
+      "需求含等号",
+      "开发漏了等号",
+      "测试 3 个金额",
+      "仅门槛处失败"
     ],
-    "task": "实现 forecast(shape, lengths, size, budget)。shape 为 (层数,KV 头数,头维,元素字节)，长度均为正数，size 为页长，budget 为字节预算。按输入依次累加，返回首个超预算请求的零起始下标、含该请求的理想字节数、分页字节数和浪费字节数。全部能装下时下标为 None。",
-    "code": "def forecast(shape, lengths, size, budget):\n    layers, kv, dim, width = shape\n    unit = 2*layers*kv*dim*width\n    raw = paged = 0\n    for i, n in enumerate(lengths):\n        raw += n*unit\n        paged += ((n+size-1)//size)*size*unit\n        if paged > budget:\n            return i, raw, paged, paged-raw\n    return None, raw, paged, paged-raw",
-    "tests": "s = (1, 1, 1, 1)\nassert forecast(s, [5, 1], 4, 16) == (1, 12, 24, 12)\nassert forecast(s, [4, 4], 4, 16) == (None, 16, 16, 0)\nassert forecast(s, [], 4, 0) == (None, 0, 0, 0)",
-    "stretch": "用 D038 的形状和 D041 的四条长度，在 16 个词元一页、10 MiB 预算下找出首次拒绝，再改用 8 个词元一页。",
-    "check": "页长 16 时最后一条触发超额，理想占用 8.125 MiB，分页后 12 MiB。页长 8 时恰好 10 MiB。"
+    "task": "实现 pipeline(ticket, patch)。ticket 为 (工单号, 版本, 正整数门槛分, 是否含等号)，patch 为 (开发门槛分, 是否含等号)。用需求门槛上下各 1 分和门槛本身生成三例。返回 (工单号, 版本, 失败明细列表)，明细按金额升序记录 (金额, 预期免运费, 实际免运费)。",
+    "code": "def pipeline(ticket, patch):\n    key, rev, limit, inclusive = ticket\n    # 需求角色先写出三例预期，不读取补丁\n    cases = [(limit-1,False), (limit,inclusive), (limit+1,True)]\n    bound, equal = patch\n    def dev(amount):\n        return amount >= bound if equal else amount > bound\n    failures = []\n    for amount, expected in cases:\n        actual = dev(amount)\n        if expected != actual:  # 测试角色只报告差异\n            failures.append((amount, expected, actual))\n    return key, rev, failures",
+    "tests": "t = (\"T7\",2,10000,True)\nassert pipeline(t,(10000,False)) == (\"T7\",2,[(10000,True,False)])\nassert pipeline(t,(10000,True)) == (\"T7\",2,[])\nassert pipeline((\"T8\",1,1,False),(1,True)) == (\"T8\",1,[(1,False,True)])",
+    "stretch": "保持需求不变，把开发门槛下调 1 分且含等号，再测一次。保存两个不同缺陷各自的最小失败金额。",
+    "check": "漏等号的失败金额为 10000，门槛过低的失败金额为 9999。两份失败明细中预期与实际的方向相反。"
   },
   {
     "n": 60,
-    "title": "作品二 · 双引擎对照报告",
-    "goal": "把请求配对、延迟分位数、有效吞吐与部署限制串成可复核的报告。",
-    "why": "只报告胜者会隐藏丢失请求和不公平比较。先检查两个日志与正式清单完全一致，再在同一窗口内算指标。报告保留慢请求编号，方便回到具体样本解释决策。",
+    "title": "交付可回放的多工单协调器",
+    "goal": "接入上一天格式的测试报告，按工单和版本分组，输出候选清单与人工复核队列。",
+    "why": "一个批次可能同时收到旧测试结果、重复回包和待审批的高风险变更。对每张工单只看当前版本，对所有不同的失败报告保留证据。本练习只生成候选清单，不操作真实发布系统。",
     "fig": [
-      "同一份模拟清单",
-      "核对两侧 ID 与单位",
-      "计算 P95 和有效吞吐",
-      "执行显存与时延门槛",
-      "记录结论和慢请求"
+      "协调四张工单",
+      "忽略过期报告",
+      "核对本版测试",
+      "1 项候选",
+      "3 项转人工"
     ],
-    "task": "实现 report(ids, runs, seconds)。ids 是非空唯一正式编号，runs 由两个引擎名映射到 (单位,峰值 GiB,日志)，日志为 (编号,首词毫秒) 列表。只接受 ms、完整且无重复的日志，首词时间须有限且非负，否则抛 ValueError(引擎名)。正秒数窗口内，按最近秩算 P95。返回每个引擎的 (P95,首词不超过 100 ms 的请求每秒数,首词超过 100 ms 的编号列表，按日志顺序) 和最佳引擎名。P95 上限 100 ms、显存上限 24 GiB，胜者有效吞吐最高，同分返回 repeat，均不合格返回 None。",
-    "code": "from math import ceil, isfinite\n\ndef report(ids, runs, seconds):\n    stats, eligible = {}, {}\n    for name, (unit, memory, log) in runs.items():\n        if unit != \"ms\" or len(log) != len(ids) or set(dict(log)) != set(ids):\n            raise ValueError(name)\n        if any(not isfinite(t) or t < 0 for _, t in log):\n            raise ValueError(name)\n        p95 = sorted(t for _, t in log)[ceil(.95*len(ids))-1]\n        slow = [rid for rid, t in log if t > 100]\n        rate = (len(ids)-len(slow))/seconds\n        stats[name] = (p95, rate, slow)\n        if p95 <= 100 and memory <= 24:\n            eligible[name] = rate\n    best = max(eligible.values(), default=None)\n    winners = [k for k, v in eligible.items() if v == best]\n    return stats, (\"repeat\" if len(winners) > 1 else next(iter(winners), None))",
-    "tests": "a = (\"ms\", 24, [(2, 80), (1, 90)])\nb = (\"ms\", 20, [(1, 70), (2, 110)])\nstats, win = report([1, 2], {\"A\": a, \"B\": b}, 2)\nassert win == \"A\" and stats[\"B\"] == (110, .5, [2])\nassert report([1, 2], {\"A\": a, \"B\": a}, 2)[1] == \"repeat\"\nassert report([1, 2], {\"A\": b, \"B\": b}, 2)[1] is None\nfor bad in [(\"ms\", 20, [(1, -1), (2, 2)]), (\"ms\", 20, [(1, float(\"nan\")), (2, 2)]),\n            (\"s\", 20, b[2]), (\"ms\", 20, [(1, 1), (1, 2)])]:\n    try:\n        report([1, 2], {\"A\": a, \"B\": bad}, 2)\n    except ValueError as e:\n        assert e.args == (\"B\",)\n    else:\n        raise AssertionError(\"invalid run\")",
-    "stretch": "输出 Markdown 表，附 D052 的清单摘要、D059 的容量预测、测量环境与计时边界。给 vLLM 和 SGLang 各列一条待真机核验的配置，模拟行明确标注。",
-    "check": "样例 B 的 P95 为 110 ms，有效吞吐为 0.5 条每秒，A 入选。重复 ID 或错单位必须阻止出报告。模拟结论不能推到真实引擎。"
+    "task": "实现 coordinate(tickets, reports)。tickets 按顺序给出 (唯一工单号, 版本, low 或 high)，reports 为 (工单号, 版本, 失败明细列表) 的列表，明细为 D059 的三元组。忽略旧版或无关报告，按顺序添加 missing（无本版报告）、fix（有失败）、approve（高风险）。返回 (无异常编号列表, 工单号到非空原因列表的字典)。",
+    "code": "def coordinate(tickets, reports):\n    grouped = {}\n    for key, rev, failures in reports:\n        # 保留不同的报告，避免失败被后来的成功覆盖\n        grouped.setdefault((key,rev), set()).add(tuple(failures))\n    ready, review = [], {}\n    for key, rev, risk in tickets:\n        copies = grouped.get((key,rev), set())\n        reasons = []\n        if not copies:\n            reasons.append(\"missing\")\n        elif any(copies):\n            reasons.append(\"fix\")\n        if risk == \"high\":\n            reasons.append(\"approve\")\n        if reasons:\n            review[key] = reasons\n        else:\n            ready.append(key)\n    return ready, review",
+    "tests": "batch = [(\"A\",2,\"low\"),(\"B\",1,\"high\"),(\"C\",2,\"low\"),(\"D\",1,\"low\")]\nbad = [(10000,True,False)]\nlogs = [(\"A\",2,[]),(\"A\",2,[]),(\"B\",1,[]),(\"C\",1,[]),(\"D\",1,bad),(\"D\",1,[])]\nexpected = ([\"A\"],{\"B\":[\"approve\"],\"C\":[\"missing\"],\"D\":[\"fix\"]})\nassert coordinate(batch,logs) == expected\nassert coordinate(batch,logs[::-1]) == expected\nassert coordinate([(\"Z\",1,\"high\")],[]) == ([],{\"Z\":[\"missing\",\"approve\"]})",
+    "stretch": "接入 D059 的输出，以新版本修正 D 的补丁，并给 C 补一份当前版本通过的报告。对照修复前后的复核队列，说明 B 为什么仍然保留。",
+    "check": "提交四张模拟工单、两批可回放日志与断言。修复后候选为 A、C、D，复核从 3 项降至 1 项，B 仍需独立审批。"
   }
 ]

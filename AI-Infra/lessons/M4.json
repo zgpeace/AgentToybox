@@ -1,539 +1,529 @@
 [
   {
     "n": 91,
-    "title": "把训练样本分给各个 rank",
-    "goal": "用全局进程编号切分数据，找出不同进程最后一步的样本数差异。",
-    "why": "每台机器上的本地编号可能从零重新开始，用它切分全局数据会让两台机器读到同一批样本。全局 rank 为 r 的进程从 r 开始，每次跨过 world_size 个位置。",
+    "title": "给每个 Agent 找到责任人",
+    "goal": "从模拟身份台账中识别未登记、已停用和归属不清的执行者。",
+    "why": "变更工单只携带经过上游核验的身份编号。若同一编号关联两个团队，简单地把清单转成字典会悄悄覆盖一条记录。本月只做离线策略模拟，身份核验由题设提供。",
     "fig": [
-      "11 个样本如何分给 3 个进程",
-      "生成 ID 0 至 10",
-      "按 ID 除 3 的余数分组",
-      "各得 4、4、3 条"
+      "谁负责这次操作",
+      "查询编号 qa",
+      "匹配唯一有效记录",
+      "返回团队 blue"
     ],
-    "task": "写 shard(n, world, rank)，返回分到的样本 ID 列表。n 为非负整数，world 为正整数，非法 rank 抛 ValueError。",
-    "code": "def shard(n, world, rank):\n    if not 0 <= rank < world:\n        raise ValueError(\"rank\")\n    return list(range(rank, n, world))",
-    "tests": "assert shard(11,3,1) == [1,4,7,10]\nassert shard(2,3,2) == []\nassert sorted(x for r in range(3) for x in shard(11,3,r)) == list(range(11))",
-    "stretch": "加入补齐模式，让 3 端等长，从序列开头循环取补位样本。统计重复 ID。",
-    "check": "原方案覆盖 11 个不同 ID，补齐后共读 12 条，ID 0 出现两次。"
+    "task": "写 owner(agent, rows)。台账每条为 (编号, 负责人, 启用布尔值)。编号恰有一条记录、已启用且负责人去空格后非空才返回去空格的负责人，否则返回 None。",
+    "code": "def owner(agent, rows):\n    found = [r for r in rows if r[0] == agent]\n    # 重复记录先转人工核实\n    if len(found) != 1:\n        return None\n    _, team, active = found[0]\n    return team.strip() or None if active is True else None",
+    "tests": "r = [(\"qa\",\" blue \",True), (\"dev\",\"red\",False)]\nassert owner(\"qa\",r) == \"blue\"\nassert owner(\"qa\",r+r) is None\nassert owner(\"dev\",r) is None\nassert owner(\"x\",r) is None",
+    "stretch": "让台账检查器批量列出重复编号和缺失负责人，保留停用记录。",
+    "check": "对两条 qa 和一条负责人为空格的 bot，分别列出 qa、bot 两项待核实记录。"
   },
   {
     "n": 92,
-    "title": "在独立进程中读写权重",
-    "goal": "用标准输入输出传递 JSON，验证父进程和子进程的参数互相隔离。",
-    "why": "普通进程各有自己的地址空间。父进程发给两个子进程相同的权重，子进程修改解码后的列表，再显式发回结果，父进程才能看到这次更新。",
+    "title": "用角色表派生动作集合",
+    "goal": "将身份、角色和动作拆成两张关系表，计算有效权限。",
+    "why": "基于角色的访问控制（RBAC）把动作分配给角色。测试员能读和测试，观察员也能读。兼任两角时读取只计一次。练习中遇到无法解释的角色，整次请求都不放行。",
     "fig": [
-      "同一初值的两次独立更新",
-      "父进程权重 2",
-      "两端分别加 1、2",
-      "返回 3 和 4",
-      "父进程仍为 2"
+      "两个角色有一项重叠",
+      "观察员可读",
+      "测试员可读和测试",
+      "合并成两项"
     ],
-    "task": "实现 workers(weights)，将整数列表分别发给两个独立 Python 子进程，逐项加 1 和 2，按顺序返回两份结果。限制每次 5 秒。需要允许启动本机 Python。",
-    "code": "import json, subprocess, sys\n\ndef workers(weights):\n    src = \"import json,sys; w,k=json.load(sys.stdin); print(json.dumps([x+k for x in w]))\"\n    outputs = []\n    for k in (1, 2):\n        result = subprocess.run([sys.executable, \"-I\", \"-c\", src],\n            input=json.dumps([weights, k]), text=True, capture_output=True,\n            timeout=5, check=True)\n        outputs.append(json.loads(result.stdout))\n    return outputs",
-    "tests": "w = [2]\nassert workers(w) == [[3],[4]]\nassert w == [2]\nassert workers([]) == [[],[]]",
-    "stretch": "让第二个进程遇到空列表时以退出码 2 退出，用 CalledProcessError 捕获并记录对应编号。",
-    "check": "正常输入得到两份独立结果，原列表为 [2]。异常测试能定位第二个进程及退出码 2。"
+    "task": "写 actions(agent, roles, grants)。roles 把身份映射到角色集合，grants 把角色映射到动作集合。返回动作并集，未登记、空角色或任一未知角色都返回空集。",
+    "code": "def actions(agent, roles, grants):\n    assigned = roles.get(agent, set())\n    # 配置缺项时不猜测其含义\n    if not assigned <= grants.keys():\n        return set()\n    return set().union(*(grants[r] for r in assigned))",
+    "tests": "g = {\"viewer\":{\"read\"}, \"qa\":{\"read\",\"test\"}}\nassert actions(\"a\",{\"a\":{\"viewer\",\"qa\"}},g) == {\"read\",\"test\"}\nassert actions(\"a\",{\"a\":{\"qa\",\"typo\"}},g) == set()\nassert actions(\"a\",{},g) == set()",
+    "stretch": "返回每个动作的来源角色，检查移除 viewer 后哪些动作依然有效。",
+    "check": "read 最初有 2 个来源。移除 viewer 后，qa 仍提供 read 和 test。"
   },
   {
     "n": 93,
-    "title": "启动前核验进程组",
-    "goal": "构造一个既能查出重复 rank 又能识别模型配置不一致的校验器。",
-    "why": "通信前要让所有成员对本次运行及张量规格达成一致。即使收到两条登记，也可能是同一个 rank 在重试，因此要同时检查总条数和编号集合。",
+    "title": "把授权限定到具体工单",
+    "goal": "用完整元组匹配项目、资源和动作，阻止无关任务沿用权限。",
+    "why": "测试员可读 A 项目的 17 号工单，也可写 B 项目的 18 号草稿。若把项目、编号和动作分别放进三个集合，就会组合出从未授予的写入权限。",
     "fig": [
-      "启动协商",
-      "收集两条登记",
-      "核对成员 0、1",
-      "核对运行与模型配置",
-      "准许启动"
+      "资源和动作一起查",
+      "A17 可读",
+      "B18 可写",
+      "A17 写入被拒"
     ],
-    "task": "实现 ready(rows, world)。rows 中每项为 (rank, 声明总数, 运行名, 形状元组, 类型名)，world 为正整数。恰好每端一条且总数与配置一致才返回 True。",
-    "code": "def ready(rows, world):\n    if len(rows) != world or {r[0] for r in rows} != set(range(world)):\n        return False\n    spec = rows[0][1:]\n    return spec[0] == world and all(r[1:] == spec for r in rows)",
-    "tests": "a = (0,2,\"run\",(4,8),\"fp32\")\nb = (1,2,\"run\",(4,8),\"fp32\")\nassert ready([b,a],2)\nassert not ready([a,a],2)\nassert not ready([a,b[:-1]+(\"bf16\",)],2)\nassert not ready([a],2)",
-    "stretch": "把布尔值改成诊断信息，分别报告缺失编号和重复编号。",
-    "check": "输入两个 rank 0 时应同时报告重复 0、缺失 1。只改类型时应报告规格冲突。"
+    "task": "实现 scoped(grants, requests)。授权集与请求列表均由 (项目, 编号, 动作) 三元组组成，按原顺序返回布尔列表，只认完整匹配。",
+    "code": "def scoped(grants, requests):\n    # 每条授权不可拆分重组\n    return [item in grants for item in requests]",
+    "tests": "g = {(\"A\",17,\"read\"), (\"B\",18,\"write\")}\nassert scoped(g,[(\"A\",17,\"read\"),(\"A\",17,\"write\")]) == [True,False]\nassert scoped(g,[(\"B\",17,\"read\")]) == [False]\nassert scoped(g,[]) == []",
+    "stretch": "把环境作为第 4 个字段加入授权，比较同一任务在 test 和 prod 的结果。",
+    "check": "只有 A17 在 test 的读取授权时，两个环境依次得到 True、False。"
   },
   {
     "n": 94,
-    "title": "按轮次释放同步屏障",
-    "goal": "模拟 barrier，验证迟到和重复事件均不会提前放行。",
-    "why": "屏障等待本轮所有不同成员到齐。单纯递增计数器会把一次重传算成两个人，所以每轮要记录成员集合，并在轮次推进后清掉旧集合。",
+    "title": "处理允许与禁止的冲突",
+    "goal": "实现显式禁止优先的判定，输出可审计的理由码。",
+    "why": "冻结窗口内，临时限制会收紧平时的角色权限。若把规则逐条覆盖，输入顺序会改变结果。本题将禁止规则单独存储，让同一动作的结论与录入顺序无关。",
     "fig": [
-      "谁能让第 0 轮结束",
-      "成员 0 报到",
-      "成员 0 重试",
-      "成员 1 报到",
-      "进入第 1 轮"
+      "冻结期间的发布",
+      "角色允许发布",
+      "窗口禁止发布",
+      "返回 blocked"
     ],
-    "task": "写 barrier(events, world)，按到达顺序处理 (rank, step)。从第 0 轮开始，只接收本轮合法成员，到齐便进下一轮，返回已完成轮数。提前事件按丢弃处理。",
-    "code": "def barrier(events, world):\n    step, seen = 0, set()\n    for rank, s in events:\n        if s == step and 0 <= rank < world:\n            seen.add(rank)\n            if len(seen) == world:\n                step += 1\n                seen.clear()\n    return step",
-    "tests": "assert barrier([(0,0),(0,0)],2) == 0\nassert barrier([(0,0),(1,0),(1,0),(0,1)],2) == 1\nassert barrier([(0,0),(1,0),(1,1),(0,1)],2) == 2",
-    "stretch": "仅缓存超前一轮的事件，等本轮完成再消费它们。",
-    "check": "对 (0,0)、(0,1)、(1,0)、(1,1)，丢弃方案完成 1 轮，缓存方案完成 2 轮。"
+    "task": "写 decide(action, allowed, blocked)，后两项是动作集合。显式禁止返回 blocked，仅命中允许集返回 allow，其他情况返回 missing。",
+    "code": "def decide(action, allowed, blocked):\n    # 先排除显式禁止的动作\n    if action in blocked:\n        return \"blocked\"\n    return \"allow\" if action in allowed else \"missing\"",
+    "tests": "assert decide(\"ship\",{\"ship\"},{\"ship\"}) == \"blocked\"\nassert decide(\"test\",{\"test\"},{\"ship\"}) == \"allow\"\nassert decide(\"edit\",set(),set()) == \"missing\"",
+    "stretch": "叠加团队和平台两份禁止清单，保留全部命中来源。",
+    "check": "ship 同时被团队和平台禁止时应记录两个来源，操作仍然只拒绝一次。"
   },
   {
     "n": 95,
-    "title": "从退出事件诊断超时",
-    "goal": "在时间线里找出首个失败进程，并区分进程报错和超期未返回。",
-    "why": "当一端崩溃，其余进程可能仍在等待通信，最后只留下超时日志。先按统一观测时间排序，优先报告截止前发生的第一次失败，可以避免把后续超时误当根因。",
+    "title": "找出多余和缺失的权限",
+    "goal": "以工单契约为基准，同时列出过度授权与未满足的必要权限。",
+    "why": "一张工单只要求读需求、跑测试。若角色有 5 项权限且覆盖这两项，就有 3 项多余。若遗漏了测试权限，简单地用两个集合的大小相减便会漏报问题。",
     "fig": [
-      "监督进程看到的时间线",
-      "0 ms 启动",
-      "12 ms 成员 1 失败",
-      "30 ms 截止",
-      "报告最早失败"
+      "变更单的最小权限",
+      "实际有 5 项",
+      "需要其中 2 项",
+      "多余 3 项"
     ],
-    "task": "模拟 watch(events, world, limit)。事件为 (毫秒, rank, 退出码)，各合法 rank 至多一条。含截止时刻，遇到非零码返回 (\"error\", rank)，否则返回 (\"timeout\", 缺失编号列表) 或 (\"ok\", [])。同刻按 rank 升序。",
-    "code": "def watch(events, world, limit):\n    pending = set(range(world))\n    for t, r, status in sorted(events):\n        if t > limit:\n            break\n        if status:\n            return (\"error\", r)\n        pending.discard(r)\n    return (\"timeout\" if pending else \"ok\", sorted(pending))",
-    "tests": "assert watch([(40,0,0),(12,1,2)],2,30) == (\"error\",1)\nassert watch([(31,0,2),(30,1,0)],2,30) == (\"timeout\",[0])\nassert watch([(30,0,0)],1,30) == (\"ok\",[])",
-    "stretch": "复用 D092 的子进程，主动抛出一次异常，将返回码转换成监控事件。",
-    "check": "保留首个失败 rank、非零退出码和发生时间。31 ms 的错误不能覆盖 30 ms 时的超时判定。"
+    "task": "实现 gap(granted, required)，输入两组动作集合，返回 (多余集合, 缺失集合)。只做报告，不修改原授权。",
+    "code": "def gap(granted, required):\n    # 两个方向的差集回答不同问题\n    extra = granted - required\n    missing = required - granted\n    return extra, missing",
+    "tests": "g = {\"read\",\"test\",\"edit\",\"ship\",\"grant\"}\nassert gap(g,{\"read\",\"test\"}) == ({\"edit\",\"ship\",\"grant\"},set())\nassert gap({\"read\",\"edit\"},{\"read\",\"test\"}) == ({\"edit\"},{\"test\"})\nassert len(g) == 5",
+    "stretch": "让两张工单共用基础角色，计算都需要的动作和各自临时需要的动作。",
+    "check": "工单分别需要读与测试、读与编辑时，基础项仅有 read，临时项分别为 test、edit。"
   },
   {
     "n": 96,
-    "title": "逐步计算慢进程的代价",
-    "goal": "从各端耗时矩阵算出同步总时长和每端累计等待。",
-    "why": "每步末尾都有屏障时，大家都要等该步最慢的一端。如果慢端轮流出现，先把每个进程的耗时相加再取最大值就会低估总时长。这里忽略通信成本。",
+    "title": "检查同一身份的冲突角色",
+    "goal": "找出经办与审批等不应同时授予的角色组合。",
+    "why": "多个角色分别看都合理，合到一个身份上却可能让它同时发起并批准自己的变更。本例在分配角色时就检查静态冲突，实际工单还要核对具体经办人。",
     "fig": [
-      "两端的三次同步",
-      "每步最大 8、9、8 ms",
-      "总时长 25 ms",
-      "两端等待 12、7 ms"
+      "一人兼任三角",
+      "经办、观察、审批",
+      "命中一组冲突",
+      "标记该身份"
     ],
-    "task": "实现 stalls(rows)，每行是一个进程的各步耗时，单位 ms。输入非空，步数一致。返回 (同步总时长, 各端等待列表)。",
-    "code": "def stalls(rows):\n    durations = [max(step) for step in zip(*rows, strict=True)]\n    total = sum(durations)\n    return total, [total - sum(row) for row in rows]",
-    "tests": "assert stalls([[2,9,2],[8,2,8]]) == (25,[12,7])\nassert stalls([[],[]]) == (0,[0,0])\nassert stalls([[1,2]]) == (3,[0])",
-    "stretch": "增加每两步同步一次的模式，最后不足两步仍要同步。",
-    "check": "同一输入两步一同步需 19 ms，比原来减少 6 ms。注明这只是调度上限分析，训练算法可能随之改变。"
+    "task": "实现 conflicts(assignments, pairs)。身份映射到角色集合，pairs 是由两个不同角色组成的互斥对列表。返回命中任意一对的身份，按字符串升序且不重复。",
+    "code": "def conflicts(assignments, pairs):\n    # 互斥对要求两个角色同时存在\n    return sorted(a for a, roles in assignments.items()\n                  if any(x in roles and y in roles for x, y in pairs))",
+    "tests": "r = {\"b\":{\"make\",\"view\",\"check\"},\"a\":{\"make\"}}\nassert conflicts(r,[(\"make\",\"check\"),(\"view\",\"check\")]) == [\"b\"]\nassert conflicts(r,[(\"make\",\"release\")]) == []\nassert conflicts({},[]) == []",
+    "stretch": "将输出改为每个身份命中的冲突对数量，去除正反顺序的重复配置。",
+    "check": "把 make 与 check 正反录入两次，再加 view 与 check，身份 b 应命中 2 对。"
   },
   {
     "n": 97,
-    "title": "定位第一次失步",
-    "goal": "依据逻辑步号合并各端轨迹，识别最早缺失的成员。",
-    "why": "两台主机的时钟可能有固定偏移，跨机比较时间戳不一定能推断先后。将成功记录投影到逻辑步号，逐步检查成员集合，就能定位最后一个连续完整步。",
+    "title": "回归测试整张授权矩阵",
+    "goal": "用独立期望表找出误放行与误拒绝，并识别意外新增的授权。",
+    "why": "只复测原来成功的操作，就看不到某次角色更新多授予的动作。把获准的身份和动作组成集合，再与评审人给出的期望集合做双向比较，能同时找出两个方向的偏差。",
     "fig": [
-      "轨迹拼接",
-      "剥离本地时间戳",
-      "按步号对齐两端",
-      "第 2 步缺成员 1",
-      "最后共同步为 1"
+      "角色配置回归",
+      "期望读和测试",
+      "实际读和发布",
+      "误放 1 项",
+      "误拒 1 项"
     ],
-    "task": "写 trace_gap(logs, steps)，logs 为每端的 (步号, 本地时间) 列表。预期步号为 0 到 steps−1，返回 (最后连续完整步, 首个缺步的成员列表)，尚无完整步返回 −1。",
-    "code": "def trace_gap(logs, steps):\n    done = [{s for s, _ in log} for log in logs]\n    for s in range(steps):\n        missing = [r for r, seen in enumerate(done) if s not in seen]\n        if missing:\n            return s - 1, missing\n    return steps - 1, []",
-    "tests": "assert trace_gap([[(0,100),(1,120),(2,140)],[(0,1),(1,2)]],3) == (1,[1])\nassert trace_gap([[],[]],1) == (-1,[0,1])\nassert trace_gap([[(0,2)],[(0,9)]],1) == (0,[])",
-    "stretch": "加入 run_id，打乱重启前后两次实验的事件，再按 run_id 分别检测。",
-    "check": "让旧运行补齐新运行缺失的第 2 步。隔离后新运行仍只共同完成到第 1 步。"
+    "task": "写 matrix(roles, grants, expected)。身份映射到单个角色，角色映射到动作集合，未知角色无权。expected 是获准的 (身份, 动作) 集合。返回 (误放行集合, 误拒绝集合)。",
+    "code": "def matrix(roles, grants, expected):\n    # 先展开所有实际授权，包含期望表以外的项目\n    actual = {(a, op) for a, role in roles.items()\n              for op in grants.get(role, set())}\n    return actual - expected, expected - actual",
+    "tests": "e = {(\"a\",\"read\"),(\"a\",\"test\")}\nassert matrix({\"a\":\"qa\"},{\"qa\":{\"read\",\"ship\"}},e) == ({(\"a\",\"ship\")},{(\"a\",\"test\")})\nassert matrix({\"a\":\"qa\"},{},e) == (set(),e)\nassert matrix({}, {}, set()) == (set(),set())",
+    "stretch": "为所有测试员移除 ship，再补回 test，比较修改前后的偏差数量。",
+    "check": "在示例中，误放行和误拒绝从各 1 项降为各 0 项。保留修改前后的两份授权矩阵。"
   },
   {
     "n": 98,
-    "title": "广播同一组初始参数",
-    "goal": "用独立副本模拟 broadcast，并证明任意接收端的修改不会影响其他进程。",
-    "why": "广播由一个指定的源进程提供数据，其他成员用相同内容更新本地缓冲区。用 Python 列表模拟时，如果把同一对象重复引用，进程间就会出现并不存在的共享写入。",
+    "title": "时间一到，授权即失效",
+    "goal": "用左闭右开的时间区间检查临时权限的有效性。",
+    "why": "测试工作只能在授权窗口内进行。第 0 分钟起签发 6 分钟授权，到第 6 分钟整就失效。将起点包含、终点排除，还能让连续两段授权在交界处只命中一次。",
     "fig": [
-      "从成员 1 广播",
-      "源参数为 1、2",
-      "复制到三端",
-      "只改成员 0 的首项",
-      "源端仍为 1、2"
+      "第 6 分钟还能用吗",
+      "起点 0",
+      "有效 6 分钟",
+      "第 6 分钟失效"
     ],
-    "task": "实现 broadcast(rows, root)，rows 中源端是数字列表，其他端可为 None。返回各端独立副本，源编号无效或源数据缺失时抛 ValueError。",
-    "code": "def broadcast(rows, root):\n    if not 0 <= root < len(rows) or rows[root] is None:\n        raise ValueError(\"missing source\")\n    return [rows[root].copy() for _ in rows]",
-    "tests": "w = [1,2]\ncopies = broadcast([None,w,None],1)\nassert copies == [[1,2],[1,2],[1,2]]\ncopies[0][0] = 9\nassert copies[1] == copies[2] == w == [1,2]\nassert broadcast([[]],0) == [[]]",
-    "stretch": "把权重改成嵌套矩阵，先复现浅拷贝的错误，再修复它。",
-    "check": "修改副本的第一个元素后，源矩阵和其余副本保持不变。"
+    "task": "实现 live(start, ttl, now)，参数均为整数分钟，返回当前是否处于授权期内。非正的有效时长一律无效。",
+    "code": "def live(start, ttl, now):\n    end = start + ttl\n    # 结束时刻属于下一个窗口\n    return start <= now < end",
+    "tests": "assert live(0,7,6)\nassert not live(0,6,6)\nassert live(3,1,3) and not live(3,1,2)\nassert not live(0,0,0)",
+    "stretch": "固定在第 6 分钟请求，遍历 1 到 10 分钟的有效期，列出能成功的值。",
+    "check": "起点为 0 时只有 7、8、9、10 四种有效期满足要求。"
   },
   {
     "n": 99,
-    "title": "按坐标做 All-Reduce",
-    "goal": "实现全归约的求和和平均模式，并在形状不匹配时中止。",
-    "why": "All-Reduce 先把各端相同坐标的数据合并，再让所有成员得到相同结果。底层求和为 6 和 10，若上层需要均值，只需除一次进程总数。",
+    "title": "把租期裁到工单截止时刻",
+    "goal": "让临时授权同时满足申请时长、平台上限和工单期限。",
+    "why": "工单剩下 4 分钟，即使 Agent 请求 15 分钟、平台允许单次 10 分钟，这次也只能给 4 分钟。授权的结束时刻由最早到来的限制决定。",
     "fig": [
-      "两个梯度向量",
-      "输入 [1,3] 与 [5,7]",
-      "求和 [6,10]",
-      "平均 [3,5]",
-      "复制到两端"
+      "三种期限取最早",
+      "第 8 分钟发起",
+      "请求 15，上限 10",
+      "工单第 12 分钟结束",
+      "可授予 4 分钟"
     ],
-    "task": "写 all_reduce(grads, mean=False)，输入非空的等长数字向量列表。按列求和或求均值，返回每端独立的结果。长度不等时抛 ValueError。",
-    "code": "def all_reduce(grads, mean=False):\n    scale = len(grads) if mean else 1\n    totals = [sum(col) / scale for col in zip(*grads, strict=True)]\n    return [totals.copy() for _ in grads]",
-    "tests": "g = [[1,3],[5,7]]\nassert all_reduce(g) == [[6,10],[6,10]]\nassert all_reduce(g,True) == [[3,5],[3,5]]\nassert all_reduce([[]]) == [[]]",
-    "stretch": "模拟调用方再除一次进程总数，记录错误的梯度和参数更新幅度。",
-    "check": "错误均值为 [1.5,2.5]，同学习率下更新幅度缩小一半。"
+    "task": "写 issue(now, want, cap, deadline)，输入整数分钟。返回可授予的 (起点, 终点)，实际时长非正时返回 None。",
+    "code": "def issue(now, want, cap, deadline):\n    # 把时长统一换成绝对时刻再比较\n    end = min(now + want, now + cap, deadline)\n    return (now,end) if end > now else None",
+    "tests": "assert issue(8,15,10,12) == (8,12)\nassert issue(8,15,10,50) == (8,18)\nassert issue(12,1,1,12) is None\nassert issue(8,-1,10,12) is None",
+    "stretch": "记录所有同时生效的限制，避免并列时只保留一个原因。",
+    "check": "从第 8 分钟开始申请 4 分钟，上限 10，截止 12，结果应包含申请时长与工单截止两项。"
   },
   {
     "n": 100,
-    "title": "修正不等批次的梯度",
-    "goal": "按有效样本数加权，使多端梯度与拼接后的全批梯度一致。",
-    "why": "局部均值代表的样本量可能不同。三条样本的均值是 2，另一条是 10，直接平均会得到 6。先把每端还原成总和再按四条样本归一，正确结果为 4。",
+    "title": "委派时只保留共同范围",
+    "goal": "让下级 Agent 的动作同时受上级权限与任务契约约束。",
+    "why": "协调器获准读取、测试和编辑，工单只需要读取和测试。被委派者即使声明支持更多工具，也只能在这次任务的必要范围内工作。交集为空时不创建新授权。",
     "fig": [
-      "不等长批次",
-      "均值 2、10",
-      "乘以样本数 3、1",
-      "梯度总和 16",
-      "全局均值 4"
+      "下级可做哪些事",
+      "上级有读、测、改",
+      "工单需读、测",
+      "下级申请读、改",
+      "只授予读"
     ],
-    "task": "写 weighted(parts)，每项为 (局部梯度均值, 非负样本数)，零样本的均值可为 None，全空返回 None。",
-    "code": "def weighted(parts):\n    count = sum(n for _, n in parts)\n    if not count:\n        return None\n    return sum(g*n for g, n in parts if n) / count",
-    "tests": "assert weighted([(2,3),(10,1)]) == 4\nassert weighted([(None,0),(10,1)]) == 10\nassert weighted([]) is None",
-    "stretch": "扩展成按有效 token 加权，把 padding 排除在分母之外。",
-    "check": "让两端有效 token 数变为 1 和 3，均值仍为 2 和 10，全局结果应变为 8。"
+    "task": "实现 delegate(parent, needed, requested)，输入三个动作集合。按允许部分授予的规则返回交集，空交集返回 None。",
+    "code": "def delegate(parent, needed, requested):\n    # 逐项收窄，不修改父授权\n    scope = parent & needed & requested\n    return scope or None",
+    "tests": "p = {\"read\",\"test\",\"edit\"}\nassert delegate(p,{\"read\",\"test\"},{\"read\",\"edit\"}) == {\"read\"}\nassert delegate(p,{\"ship\"},{\"ship\"}) is None\nassert len(p) == 3",
+    "stretch": "另写全有或全无版本，只要申请超出共同范围就拒绝整单。",
+    "check": "示例首条从只授予 read 变成拒绝整单。仅申请 read 时两种版本都接受。"
   },
   {
     "n": 101,
-    "title": "拆开归约与分片收集",
-    "goal": "用 Reduce-Scatter 和 All-Gather 的数学等价步骤重建归约和。",
-    "why": "Reduce-Scatter 让每个进程只保留一段归约结果。随后按 rank 顺序拼回各段即可还原全向量。本例采用等宽分片，尾部补零，收集结束后再裁掉填充。",
+    "title": "沿委派链收紧时间与动作",
+    "goal": "合并多级委派的生效窗口和权限，定位空交集。",
+    "why": "一项请求可能经过主管、协调器和测试员。每一级都能收紧范围。共同窗口从最晚的起点开始，在最早的终点结束。即使动作一致，时间不相交仍然无效。",
     "fig": [
-      "五个元素分给两端",
-      "补到 6 个位置",
-      "每端保留 3 个和",
-      "收集为 6 项",
-      "裁回 5 项"
+      "三段同时有效",
+      "主管 0 到 12",
+      "协调器 2 到 10",
+      "测试员 4 到 13",
+      "共同窗口 4 到 10"
     ],
-    "task": "实现 scatter_gather(rows)，输入非空等长向量列表，返回 (等宽补零的求和分片列表, 去填充的完整和)。用集中计算模拟数据布局。",
-    "code": "def scatter_gather(rows):\n    p, n = len(rows), len(rows[0])\n    width = (n+p-1)//p\n    sums = [sum(c) for c in zip(*rows, strict=True)] + [0]*(width*p-n)\n    pieces = [sums[r*width:(r+1)*width] for r in range(p)]\n    return pieces, [x for part in pieces for x in part][:n]",
-    "tests": "assert scatter_gather([[1,2,3],[3,2,1]]) == ([[4,4],[4,0]],[4,4,4])\nassert scatter_gather([[1],[2],[3]]) == ([[6],[0],[0]],[6])",
-    "stretch": "增加每片有效长度元数据，让拼接函数无需知道原向量长度。",
-    "check": "输入两端各五个元素时有效长度为 [3,2]，拼接结果与 D099 的求和向量相同。"
+    "task": "写 envelope(chain)。每一级为 (开始分钟, 结束分钟, 动作集合)，右端不含。返回共同的同形元组，空链、无共同动作或无共同时间都返回 None。",
+    "code": "def envelope(chain):\n    if not chain:\n        return None\n    # 汇总整条链，不能只检查最后一级\n    start = max(a for a,b,s in chain)\n    end = min(b for a,b,s in chain)\n    scope = set.intersection(*(s for a,b,s in chain))\n    return (start,end,scope) if start < end and scope else None",
+    "tests": "c = [(0,12,{\"r\",\"t\"}),(2,10,{\"r\"}),(4,13,{\"r\"})]\nassert envelope(c) == (4,10,{\"r\"})\nassert envelope(c+[(10,12,{\"r\"})]) is None\nassert envelope(c+[(4,5,{\"t\"})]) is None\nassert envelope([]) is None",
+    "stretch": "从头逐级合并，返回首个使交集为空的层号，层号从 1 开始。",
+    "check": "在三层样例后追加从第 10 分钟开始的授权，应定位到第 4 层。"
   },
   {
     "n": 102,
-    "title": "核算环形全归约流量",
-    "goal": "推导环形 All-Reduce 的每端发送量和启动轮数。",
-    "why": "假设每端有 S 字节，均分给 P 个成员。归约分发和收集各需 P−1 轮，每轮每端发送 S/P 字节。每端发送量不包括接收量，汇总全组还要乘 P。",
+    "title": "撤销一条授权分支",
+    "goal": "从父子关系中计算需要停用的全部下级授权。",
+    "why": "协调器停用后，其签出的测试授权也要一并撤销。若只标记上级，仍可在下级台账中看到有效的旧记录。遍历时保存已访问项，导入重复关系也能结束。",
     "fig": [
-      "四端环形通信",
-      "每端持有 4 KiB",
-      "归约发送 3 KiB",
-      "收集发送 3 KiB",
-      "全组发出 24 KiB"
+      "撤权传播",
+      "根下有 A 和 B",
+      "A 下有 C",
+      "撤销 A",
+      "同时撤销 C"
     ],
-    "task": "实现 ring(size, p)，参数为每端非负字节数和正进程数。要求等分，否则抛 ValueError。返回 (总轮数, 每端发送字节, 全组发送字节)。",
-    "code": "def ring(size, p):\n    if size % p:\n        raise ValueError(\"unequal chunks\")\n    rounds = 2 * (p-1)\n    sent = rounds * (size//p)\n    return rounds, sent, p*sent",
-    "tests": "assert ring(4096,4) == (6,6144,24576)\nassert ring(4096,1) == (0,0,0)\nassert ring(0,2) == (2,0,0)",
-    "stretch": "增加每轮启动 2 微秒、链路每微秒传 1024 字节的理想串行计时模型。",
-    "check": "四端 4 KiB 的估算为 18 微秒，注明忽略链路争用和协议开销。"
+    "task": "写 cascade(children, root)，children 将编号映射到下级列表，未列出的编号视为叶子。返回 root 及全部可达下级的集合，允许重复边或环。",
+    "code": "def cascade(children, root):\n    seen, todo = set(), [root]\n    while todo:\n        node = todo.pop()\n        # 重复关系只处理一次\n        if node not in seen:\n            seen.add(node)\n            todo.extend(children.get(node, []))\n    return seen",
+    "tests": "g = {\"root\":[\"A\",\"B\"],\"A\":[\"C\",\"C\"]}\nassert cascade(g,\"A\") == {\"A\",\"C\"}\nassert cascade({\"A\":[\"B\"],\"B\":[\"A\"]},\"A\") == {\"A\",\"B\"}\nassert cascade(g,\"B\") == {\"B\"}",
+    "stretch": "输入同时撤销的两个编号，统计唯一受影响项，避免对同一子树重复计数。",
+    "check": "样例同时撤销 root、A 时只计 4 个编号，单独撤销 A 时为 2 个。"
   },
   {
     "n": 103,
-    "title": "寻找合适的梯度桶大小",
-    "goal": "模拟反向计算与通信重叠，找出未被计算掩盖的通信时间。",
-    "why": "小桶可以早发，但每桶都要支付启动时间。大桶启动次数少，却必须等到最后一层就绪。把每个桶的发起时刻设为它的就绪时刻和链路空闲时刻中较晚的一个。",
+    "title": "量出旧授权缓存的滞后",
+    "goal": "计算授权被撤销后，旧缓存仍可能被使用的时间窗口。",
+    "why": "第 2 分钟缓存一条允许决定，缓存 10 分钟。若第 5 分钟撤权，且没有主动通知，按原缓存仍可能使用 7 分钟。本题只估算风险窗口，关键动作仍要重新核验。",
     "fig": [
-      "每桶两层的时间线",
-      "第 1 桶在 4 ms 就绪",
-      "7 ms 发完",
-      "第 2 桶在 8 ms 就绪",
-      "11 ms 发完"
+      "同一次撤权",
+      "第 2 分钟缓存",
+      "第 5 分钟撤权",
+      "第 12 分钟过期",
+      "滞后 7 分钟"
     ],
-    "task": "写 exposed(times, k)，times 为非递减的梯度就绪毫秒列表，每层 1 MB，每桶至多 k 层。通信串行，每桶 1 ms 加每 MB 1 ms。返回最后一层就绪后的剩余通信毫秒数，空列表返回零。",
-    "code": "def exposed(times, k):\n    end = 0\n    for i in range(0, len(times), k):\n        group = times[i:i+k]\n        end = max(end, group[-1]) + 1 + len(group)\n    return end-times[-1] if times else 0",
-    "tests": "assert [exposed([2,4,6,8],k) for k in (1,2,4)] == [2,3,5]\nassert exposed([],1) == 0\nassert exposed([1,2,3],2) == 4",
-    "stretch": "将每桶启动开销提高到 5 ms，保持其余输入不变，再搜索最优桶大小。",
-    "check": "原先每桶一层最佳。新条件下每桶 1、2、4 层的剩余通信分别为 18、10、9 ms。"
+    "task": "实现 stale(cached, ttl, revoked, expires)。均为整数分钟，撤权不早于缓存，expires 是授权到期时刻。返回缓存和授权均未过期的撤权后时长，至少为 0。",
+    "code": "def stale(cached, ttl, revoked, expires):\n    # 旧决定不能晚于原授权的截止时刻\n    stop = min(cached + ttl, expires)\n    return max(0, stop - revoked)",
+    "tests": "assert stale(2,10,5,20) == 7\nassert stale(2,10,5,6) == 1\nassert stale(2,3,5,20) == 0",
+    "stretch": "加入主动失效通知的到达时刻，按三者中最早的时刻结束旧缓存。",
+    "check": "原例中通知于第 6 分钟到达，窗口从 7 分钟缩为 1 分钟，记录少暴露的 6 分钟。"
   },
   {
     "n": 104,
-    "title": "在通信前找出次序冲突",
-    "goal": "静态比对多个 rank 的集合通信计划，定位首次不一致的序号。",
-    "why": "同一进程组内的成员必须按兼容次序调用集合通信。若一个成员准备归约、另一个却进入屏障，任务可能卡住。先检查操作标签和规格，可以在真正通信之前发现问题。",
+    "title": "执行前重查授权版本",
+    "goal": "重放工单排队期间的撤权事件，拒绝过时授权。",
+    "why": "排队时通过检查，等到取出任务时权限可能已变。每次撤权或重新授权都让版本号递增。执行前读取最新状态，可以识别先撤销再重新开放时排队中的旧请求。",
     "fig": [
-      "两端计划核对",
-      "第 0 项均广播",
-      "第 1 项归约与屏障",
-      "报告位置 1",
-      "暂停启动"
+      "排队中的旧任务",
+      "入队版本 3",
+      "撤销变为 4",
+      "重开变为 5",
+      "版本 3 不放行"
     ],
-    "task": "写 conflict(plans)，每端为操作标签序列，字符串标签编码操作名和规格。按零基位置返回首个不一致的 (位置, 各端标签元组)，缺项用 None，全部一致返回 None。",
-    "code": "from itertools import zip_longest\n\ndef conflict(plans):\n    for i, ops in enumerate(zip_longest(*plans)):\n        if len(set(ops)) > 1:\n            return i, ops\n    return None",
-    "tests": "assert conflict([[\"B\",\"R\"],[\"B\",\"S\"]]) == (1,(\"R\",\"S\"))\nassert conflict([[\"B\"],[]]) == (0,(\"B\",None))\nassert conflict([[\"B\"],[\"B\"]]) is None",
-    "stretch": "让标签包含进程组 ID、数据类型与元素数，测试同名归约但长度不同的情况。",
-    "check": "两端首项分别为 g0:sum:f32:8 与 g0:sum:f32:4 时，报告冲突位置 0。"
+    "task": "写 recheck(ticket, now, registry)。ticket 为 (身份, 排队时版本, 到期分钟)，台账把身份映射为 (当前版本, 启用布尔值)。仅版本相同、已启用且未到期时返回 True。",
+    "code": "def recheck(ticket, now, registry):\n    agent, version, end = ticket\n    current = registry.get(agent)\n    # 执行时再读状态，不沿用排队时的许可\n    return (current is not None and current[0] == version\n            and current[1] is True and now < end)",
+    "tests": "t = (\"qa\",3,10)\nassert recheck(t,9,{\"qa\":(3,True)})\nassert not recheck(t,9,{\"qa\":(5,True)})\nassert not recheck(t,10,{\"qa\":(3,True)})\nassert not recheck(t,9,{})",
+    "stretch": "返回不同的拒绝理由，区分缺登记、已停用、版本变动和已到期。",
+    "check": "固定第 9 分钟，台账从版本 3 停用转到版本 5 启用，旧请求仍拒绝，理由从停用变为版本变动。"
   },
   {
     "n": 105,
-    "title": "先建立单机数值基线",
-    "goal": "推导标量线性模型的均方误差梯度，用中心差分复核。",
-    "why": "设预测为 wx，目标为 2x。每条样本的平方误差对 w 的导数是 2(wx−2x)x。用一台机器算出可信的第一步，才能判断后面分布式更新里的缩放是否正确。",
+    "title": "根据任务选择隔离配置",
+    "goal": "把任务类型映射到最小能力的环境配置，未知类型停止分配。",
+    "why": "读报告不需要运行测试的环境。按任务类别选择预设配置，能限制额外能力。本周用内存中的标签模拟沙箱和工具网关。真实隔离还需要运行时强制落实资源、文件和网络限制。",
     "fig": [
-      "四条样本的第一步",
-      "初值 w 为 0",
-      "平均平方误差 30",
-      "平均梯度 −30",
-      "按 0.01 更新到 0.3"
+      "两类隔离配置",
+      "只读报告",
+      "分配只读区",
+      "无网络出口"
     ],
-    "task": "写 baseline(w, xs)，xs 是非空数值列表，标签固定为 2x。返回 (平均平方误差, 平均梯度)，不能修改权重。",
-    "code": "def baseline(w, xs):\n    errors = [(w-2)*x for x in xs]\n    loss = sum(e*e for e in errors)/len(xs)\n    grad = sum(2*e*x for e,x in zip(errors,xs))/len(xs)\n    return loss, grad",
-    "tests": "assert baseline(0,[1,2,3,4]) == (30,-30)\nassert baseline(2,[5]) == (0,0)\nassert baseline(9,[0]) == (0,0)",
-    "stretch": "在 w=0 两侧各偏移 0.0001，计算两次损失之差除以总间距，再做 10 步梯度下降。",
-    "check": "数值梯度与 −30 的绝对差小于 1e−7，学习率 0.01 下第 10 步权重约为 1.606251。"
+    "task": "写 profile(kind)。report 返回 (\"readonly\",128,False)，test 返回 (\"scratch\",512,False)，依次表示工作区、内存上限 MiB、是否允许联网。其他类型返回 None。",
+    "code": "def profile(kind):\n    # 配置只是声明，由独立运行环境落实\n    profiles = {\"report\":(\"readonly\",128,False),\n                \"test\":(\"scratch\",512,False)}\n    return profiles.get(kind)",
+    "tests": "assert profile(\"report\") == (\"readonly\",128,False)\nassert profile(\"test\") == (\"scratch\",512,False)\nassert profile(\"other\") is None",
+    "stretch": "加一个离线绘图任务，分配独立临时区与 256 MiB，核对三个配置的网络开关。",
+    "check": "三项网络开关都为 False。绘图配置上限应介于报告与测试任务之间。"
   },
   {
     "n": 106,
-    "title": "从局部梯度还原 DDP 更新",
-    "goal": "在不等长分片上模拟一次按样本加权的同步训练，并与单机对齐。",
-    "why": "每个数据并行副本从相同权重出发。等长分片可以直接平均各端的均值。不等长时需要先按样本数修正权重。本题显式归约梯度和与计数，避免把默认的进程平均误当样本平均。",
+    "title": "区分共享输入和私有输出",
+    "goal": "构造工单相互隔离的逻辑资源访问矩阵。",
+    "why": "两个工单可以读取同一份冻结的测试样本，但不能覆盖它。每张工单另有自己的暂存区。用业务资源编号描述访问策略，不直接操作文件系统。",
     "fig": [
-      "两端同步更新",
-      "样本 [1,3] 和 [2,4]",
-      "局部梯度和 −40、−80",
-      "全局梯度 −30",
-      "两端同步到 0.3"
+      "两张单共享输入",
+      "A 读取样本",
+      "A 写入自己的草稿",
+      "B 不能读取 A 的草稿"
     ],
-    "task": "实现 sync_step(w, parts, lr)，parts 为各端 x 列表，目标 2x。每端先算梯度和与样本数，按全局样本数归一，返回各端的新权重列表。全空则保持原值。",
-    "code": "def sync_step(w, parts, lr):\n    local = [(sum(2*(w-2)*x*x for x in xs),len(xs)) for xs in parts]\n    total = sum(n for _,n in local)\n    grad = sum(s for s,_ in local)/total if total else 0\n    return [w-lr*grad for _ in parts]",
-    "tests": "assert sync_step(0,[[1,3],[2,4]],0.01) == [0.3,0.3]\nassert sync_step(0,[[1],[2,3,4]],0.01) == [0.3,0.3]\nassert sync_step(1,[[],[]],0.01) == [1,1]",
-    "stretch": "连续同步 10 次，对照 D105，再故意把已归一的梯度多除一次进程数。",
-    "check": "正常轨迹逐步误差小于 1e−10。错误版从第一步就得到 0.15。"
+    "task": "写 access(job, area, owner, action)。job 为非空编号。sample 区仅在 owner 为 None 时允许 read。draft 区仅同一工单可 read 或 write。返回布尔值。",
+    "code": "def access(job, area, owner, action):\n    # 共享快照只供读取\n    if area == \"sample\":\n        return owner is None and action == \"read\"\n    return area == \"draft\" and owner == job and action in {\"read\",\"write\"}",
+    "tests": "assert access(\"A\",\"sample\",None,\"read\")\nassert not access(\"A\",\"sample\",None,\"write\")\nassert access(\"A\",\"draft\",\"A\",\"write\")\nassert not access(\"B\",\"draft\",\"A\",\"read\")",
+    "stretch": "枚举两张工单、三个区域实例（共享样本、A 草稿、B 草稿）和两个动作。",
+    "check": "12 个组合中通过 6 个，分别是 2 次共享读取与 4 次本单读写。"
   },
   {
     "n": 107,
-    "title": "累积微批后再同步",
-    "goal": "正确处理末尾不足一个累积窗口的梯度，统计同步次数。",
-    "why": "若一个权重更新窗口包含多个微批，先累积每批梯度和，窗口末尾才跨进程同步。最后一批可能较短，归一化时必须使用该窗口的实际样本总数。",
+    "title": "给工具入口限定参数",
+    "goal": "用严格字段表、类型和范围校验模拟只读工具的调用。",
+    "why": "即使动作叫“查询”，一次返回的记录数也需要限制。Python 中 True 与整数 1 在某些比较中相等，检查整数分页大小时应明确排除布尔值。练习只检查请求，不连接工具。",
     "fig": [
-      "三个微批每两批同步",
-      "梯度和为 6、10、8",
-      "前两批共 4 条",
-      "首轮平均为 4",
-      "尾批 1 条平均为 8"
+      "只读列表工具",
+      "核对工具名称",
+      "只接受 limit",
+      "限 1 至 20 条"
     ],
-    "task": "实现 accumulate(micros, k)，每项是同一窗口权重下的 (梯度和, 样本数)，按连续 k 项归一，保留尾窗，跳过总样本数为零的窗口。返回每次有效更新的梯度列表。",
-    "code": "def accumulate(micros, k):\n    grads = []\n    for i in range(0,len(micros),k):\n        window = micros[i:i+k]\n        count = sum(n for _,n in window)\n        if count:\n            grads.append(sum(g for g,_ in window)/count)\n    return grads",
-    "tests": "assert accumulate([(6,3),(10,1),(8,1)],2) == [4,8]\nassert accumulate([(0,0)],1) == []\nassert accumulate([(8,2)],8) == [4]",
-    "stretch": "为各微批加上权重版本号，若同一窗口混入两个版本就拒绝更新。",
-    "check": "三个微批归为两次有效更新，若前两批版本不同，应在首次归约前报告错误。"
+    "task": "写 valid(tool, args)。只允许 list_notes，参数必须是恰好包含 limit 的字典。该值的类型必须为 int，范围 1 到 20，返回布尔值。",
+    "code": "def valid(tool, args):\n    if tool != \"list_notes\" or not isinstance(args, dict):\n        return False\n    # 拒绝额外字段和隐式类型转换\n    n = args.get(\"limit\")\n    return set(args) == {\"limit\"} and type(n) is int and 1 <= n <= 20",
+    "tests": "assert valid(\"list_notes\",{\"limit\":20})\nassert not valid(\"list_notes\",{\"limit\":True})\nassert not valid(\"list_notes\",{\"limit\":1,\"extra\":0})\nassert not valid(\"list_notes\",None)",
+    "stretch": "增加必填页码 page，规定从 1 起。计算前 3 页各 20 条时的零基起始下标。",
+    "check": "起始下标应为 0、20、40。page 为 0 或 True 时都应拒绝。"
   },
   {
     "n": 108,
-    "title": "同步之后再裁剪梯度",
-    "goal": "实现基于 L2 范数的裁剪，解释先裁剪再平均会怎样改变更新。",
-    "why": "裁剪是非线性操作。两个副本的梯度为 [6,0] 和 [0,8]，平均后为 [3,4]，长度为 5。若上限为 2.5，就等比例缩小两维，从而保留聚合后的方向。",
+    "title": "按环境限定服务去向",
+    "goal": "交叉核对环境与服务编号，生成允许和拒绝的统计表。",
+    "why": "测试环境只能把结果交给模拟工单服务。即使报告工具在两个环境都可用，也不能把生产环境的目的地替换进测试请求。这里使用预先登记的逻辑服务名，不发出网络请求。",
     "fig": [
-      "全局裁剪",
-      "平均向量 [3,4]",
-      "L2 范数 5",
-      "缩放因子 0.5",
-      "结果 [1.5,2]"
+      "测试环境路由",
+      "目标为模拟工单服务",
+      "命中同一环境清单",
+      "允许 1 次"
     ],
-    "task": "写 clip_mean(rows, limit)，输入非空等长梯度向量列表和非负上限，先平均再按 L2 范数裁剪，返回向量。零向量不能出现除零。",
-    "code": "from math import hypot\n\ndef clip_mean(rows, limit):\n    avg = [sum(col)/len(rows) for col in zip(*rows,strict=True)]\n    norm = hypot(*avg)\n    factor = limit/norm if norm > limit else 1\n    return [x*factor for x in avg]",
-    "tests": "assert clip_mean([[6,0],[0,8]],2.5) == [1.5,2]\nassert clip_mean([[0,0]],0) == [0,0]\nassert clip_mean([[1,2]],3) == [1,2]",
-    "stretch": "逐端裁剪后再取平均，与先平均方案比较两维的比值。",
-    "check": "先局部裁剪得到 [1.25,1.25]，两维比为 1。先全局平均再裁剪的比为 0.75。"
+    "task": "写 routes(env, services, allow)。allow 将环境映射到可用服务编号集合。按顺序返回 (允许列表, 拒绝列表)，重复请求保留，未知环境全拒。",
+    "code": "def routes(env, services, allow):\n    approved = allow.get(env, set())\n    yes, no = [], []\n    for name in services:\n        # 仅查询本环境的登记项\n        (yes if name in approved else no).append(name)\n    return yes, no",
+    "tests": "a = {\"test\":{\"mock\"}, \"prod\":{\"live\"}}\nassert routes(\"test\",[\"mock\",\"live\",\"mock\"],a) == ([\"mock\",\"mock\"],[\"live\"])\nassert routes(\"unknown\",[\"mock\"],a) == ([],[\"mock\"])\nassert routes(\"prod\",[],a) == ([],[])",
+    "stretch": "给每个环境加暂停开关，暂停时统计本来允许、现在被阻断的请求数。",
+    "check": "暂停 test 后首例 3 次请求全部被拒，新增阻断 2 次。"
   },
   {
     "n": 109,
-    "title": "混合精度下统一跳步",
-    "goal": "在任一进程产生非有限梯度时同步跳过更新，保护动量和步数。",
-    "why": "损失缩放可以让小梯度更容易表示，但也可能引发溢出。若只有一端跳过优化器更新，副本就会逐步分离。本题模拟全局失败标志，按约定减半缩放因子。",
+    "title": "按内存预算决定并发数",
+    "goal": "用整数除法算出同规格任务能够同时入场的数量。",
+    "why": "离线任务每个预留 128 MiB，预算 512 MiB 时，同时接纳 4 个就用尽预算。第 5 个即使只差一点也要等待。本题忽略运行时开销，真实内存限制仍由执行环境负责。",
     "fig": [
-      "一次异常更新",
-      "缩放因子 1024",
-      "一端出现无穷大",
-      "全组跳过更新",
-      "下轮缩放为 512"
+      "并发容量",
+      "总额 512 MiB",
+      "每份 128 MiB",
+      "提交 6 个",
+      "运行 4，等待 2"
     ],
-    "task": "写 amp_step(state, grads, lr)，state 是 (权重, 动量, 更新次数, 正缩放因子)，grads 为非空的各端缩放后标量梯度。遇到非有限数仅减半缩放。否则先还原再平均，动量按 0.9v+g 更新。返回新状态。",
-    "code": "from math import isfinite\n\ndef amp_step(state, grads, lr):\n    w,v,step,scale = state\n    if not all(isfinite(g) for g in grads):\n        return w,v,step,scale/2\n    mean = sum(g/scale for g in grads)/len(grads)\n    v = 0.9*v + mean\n    return w-lr*v,v,step+1,scale",
-    "tests": "assert amp_step((1,2,4,1024),[1,float(\"inf\")],0.1) == (1,2,4,512)\nassert amp_step((1,0,0,8),[8,24],0.5) == (0,2,1,8)\nassert amp_step((2,0,1,8),[float(\"nan\")],0.1) == (2,0,1,4)",
-    "stretch": "增加连续两次成功才翻倍的计数逻辑，发生异常时把成功计数清零。",
-    "check": "从 1024 开始，依次成功、溢出、成功、成功，对应缩放值 1024、512、512、1024。"
+    "task": "实现 admit(count, budget, each)。输入任务数、可用 MiB 和每任务预留 MiB，均为整数。返回 (可运行数, 等待数)。任务数、预算不能为负，每份须为正，否则抛 ValueError。",
+    "code": "def admit(count, budget, each):\n    if count < 0 or budget < 0 or each <= 0:\n        raise ValueError(\"invalid budget\")\n    # 只能接纳能完整预留资源的任务\n    running = min(count, budget // each)\n    return running, count - running",
+    "tests": "assert admit(6,512,128) == (4,2)\nassert admit(2,127,128) == (0,2)\nassert admit(2,512,128) == (2,0)",
+    "stretch": "增加运行时固定保留量 64 MiB，在 512 MiB 的总额下重算 6 个任务的结果。",
+    "check": "可用 448 MiB，运行 3 个，等待 3 个。剩余 64 MiB 不足以再启动一个。"
   },
   {
     "n": 110,
-    "title": "估算 FSDP2 权重峰值",
-    "goal": "区分长期驻留的参数分片与计算时临时收集的完整参数。",
-    "why": "在按层分组的分片训练中，各端常驻部分权重，计算某层前按需收集完整组。若同时预取下一组，两份完整缓冲可能重叠。这里假定分片一直驻留，省略梯度、激活和通信工作区。",
+    "title": "隔开测试与发布的共享存储",
+    "goal": "识别能被低信任流程写入且会被发布流程读取的存储区。",
+    "why": "工单分析和发布使用不同工作区时，仍可能共用某个缓存。将前者可写的位置与后者会读取的位置取交集，就能列出需要进一步隔离的间接依赖。这里只核对逻辑名称。",
     "fig": [
-      "四端分片的简化上界",
-      "三组共 24 MiB",
-      "常驻分片 6 MiB",
-      "当前与预取共 20 MiB",
-      "峰值 26 MiB"
+      "查找跨环境交集",
+      "测试写 tmp 和 cache",
+      "发布读 cache 和 build",
+      "共同项 cache"
     ],
-    "task": "实现 fsdp_peak(groups, world, prefetch)，正整数列表是各组完整参数的 MiB 数，均可被 world 整除。返回 (每端常驻量, 理想缓冲峰值)。开启预取时最多额外保留相邻下一组，空列表返回两个零。",
-    "code": "def fsdp_peak(groups, world, prefetch):\n    resident = sum(groups)//world\n    width = 2 if prefetch else 1\n    overlap = max((sum(groups[i:i+width]) for i in range(len(groups))),default=0)\n    return resident, resident+overlap",
-    "tests": "assert fsdp_peak([4,8,12],4,True) == (6,26)\nassert fsdp_peak([4,8,12],4,False) == (6,18)\nassert fsdp_peak([],4,True) == (0,0)",
-    "stretch": "把最后一组拆成 4 和 8 MiB，重新估算预取峰值，并统计每次前向的收集次数。",
-    "check": "分组 [4,8,4,8] 时预取峰值为 18 MiB，收集次数由三次增至四次。注明这不是实测显存。"
+    "task": "实现 shared(writers, readers)。两张表分别将流程名映射到可写或可读的区域集合。返回存在交集的 (写流程, 读流程, 区域) 三元组，按元组升序。",
+    "code": "def shared(writers, readers):\n    # 仅枚举跨信任边界的共同区域\n    return sorted((w,r,area) for w,ws in writers.items()\n                  for r,rs in readers.items() for area in ws & rs)",
+    "tests": "w = {\"triage\":{\"tmp\",\"cache\"}}\nassert shared(w,{\"release\":{\"cache\",\"build\"}}) == [(\"triage\",\"release\",\"cache\")]\nassert shared(w,{\"release\":{\"build\"}}) == []\nassert shared({},{\"release\":{\"cache\"}}) == []",
+    "stretch": "将读写两侧的 cache 分为 test_cache 与 release_cache，再检查是否还有交集。",
+    "check": "示例命中项从 1 个降为 0 个。注明结果仅覆盖台账中登记的读写路径。"
   },
   {
     "n": 111,
-    "title": "为二维设备网格建立通信组",
-    "goal": "从全局 rank 推导数据并行组和张量并行组，避免把所有设备数当成批量倍数。",
-    "why": "按行排列一个数据并行 × 张量并行网格。同行成员共同处理同一批输入的不同张量分片，同列成员则在不同数据副本之间同步相同分片。只有数据并行维度扩大有效批量。",
+    "title": "把隔离检查串进工具网关",
+    "goal": "让模拟请求逐层通过环境、工具、参数和配额检查，返回第一项失败原因。",
+    "why": "网关先确定调用者能在哪个环境使用什么工具，再看参数和预算。环境不匹配时直接拒绝，可以避免向调用者披露余量。本题只计算决策，不执行调用或实际保留配额。",
     "fig": [
-      "2 行 4 列网格中的成员 5",
-      "坐标为第 1 行第 1 列",
-      "同行为 4、5、6、7",
-      "同列为 1、5",
-      "数据并行度 2"
+      "网关处理次序",
+      "环境与工具",
+      "参数范围",
+      "预算检查",
+      "返回决策"
     ],
-    "task": "写 mesh(rank, dp, tp)，dp、tp 为正整数，按行优先、零基编号。返回 (同列数据并行成员列表, 同行张量并行成员列表)，非法编号抛 ValueError。",
-    "code": "def mesh(rank, dp, tp):\n    if not 0 <= rank < dp*tp:\n        raise ValueError(\"rank\")\n    row,col = divmod(rank,tp)\n    data = [r*tp+col for r in range(dp)]\n    tensor = list(range(row*tp,(row+1)*tp))\n    return data,tensor",
-    "tests": "assert mesh(5,2,4) == ([1,5],[4,5,6,7])\nassert mesh(0,1,1) == ([0],[0])\nassert mesh(2,3,1) == ([0,1,2],[2])",
-    "stretch": "增加有效批量函数，传入每个数据副本每微批 3 条、累积 4 次，比较 2×4 和 4×2 网格。",
-    "check": "两种布局都用 8 个成员，每次更新却分别消费 24 和 48 条独立样本。"
+    "task": "写 gate(env, tool, size, left, pairs)。pairs 是允许的 (环境, 工具) 集合。依次检查该对、size 为 1 至 20 的整数、size 不超过非负整数余量 left。依次返回 scope、args、quota，全部通过返回 allow。",
+    "code": "def gate(env, tool, size, left, pairs):\n    # 第一项失败即返回，后续检查不再执行\n    if (env,tool) not in pairs:\n        return \"scope\"\n    if type(size) is not int or not 1 <= size <= 20:\n        return \"args\"\n    return \"quota\" if size > left else \"allow\"",
+    "tests": "p = {(\"test\",\"notes\")}\nassert gate(\"test\",\"notes\",5,5,p) == \"allow\"\nassert gate(\"prod\",\"notes\",0,0,p) == \"scope\"\nassert gate(\"test\",\"notes\",True,1,p) == \"args\"\nassert gate(\"test\",\"notes\",4,3,p) == \"quota\"",
+    "stretch": "离线顺序重放三次合法的 notes 调用，大小为 3、4、2，初始额度 5。仅通过的调用扣减额度。",
+    "check": "依次为 allow、quota、allow，余额 0。并发版本需另行保证检查与扣减的一致性。"
   },
   {
     "n": 112,
-    "title": "保存优化器与样本游标",
-    "goal": "设计可恢复的 JSON 状态，区分模型权重、优化器动量与数据位置。",
-    "why": "相同的权重不一定产生相同的下一步。动量更新会读取上一步的速度，采样器还要知道下一条样本的位置。梯度累积时，一次参数更新可能已经消耗多条样本。",
+    "title": "按人员编号落实经办复核",
+    "goal": "识别同一人使用两个账号提交和审批的情况。",
+    "why": "经办账号与复核账号不同，背后的责任人仍可能相同。把两个账号映射到受信任目录中的人员编号，检查复核资格与人员独立性。缺少归属时不能确认独立性。",
     "fig": [
-      "恢复下一步需要什么",
-      "权重与动量",
-      "更新步与样本游标",
-      "学习率与格式版本",
-      "校验后还原"
+      "两个账号同一人",
+      "提交人 dev1",
+      "复核人 qa1",
+      "都对应人员 P7",
+      "拒绝自行复核"
     ],
-    "task": "写 snapshot(state)，输入可序列化的字典，必须包含 version、w、v、step、cursor、lr 且版本为 1。缺字段或版本不符抛 ValueError，返回 JSON 往返后的字典，拒绝写入非有限数。",
-    "code": "import json\n\ndef snapshot(state):\n    keys = {\"version\",\"w\",\"v\",\"step\",\"cursor\",\"lr\"}\n    if not keys.issubset(state) or state[\"version\"] != 1:\n        raise ValueError(\"checkpoint\")\n    return json.loads(json.dumps(state,allow_nan=False))",
-    "tests": "s = dict(version=1,w=2,v=3,step=5,cursor=20,lr=0.1)\na = snapshot(s)\nassert a == s and a is not s\ntry:\n    snapshot({k:v for k,v in s.items() if k!=\"v\"})\nexcept ValueError:\n    pass\nelse:\n    raise AssertionError(\"missing velocity accepted\")\nassert a[\"cursor\"] == 20",
-    "stretch": "从示例恢复后输入零梯度，以 0.9 的动量系数再更新一步，并与重置动量的情况比较。",
-    "check": "完整恢复得到 v=2.7、w=1.73，重置动量则 w 仍为 2。"
+    "task": "实现 independent(maker, checker, persons, reviewers)。persons 将账号映射为非空人员编号，reviewers 是有资格的复核账号集合。双方均登记、人员不同且复核账号有资格才返回 True。",
+    "code": "def independent(maker, checker, persons, reviewers):\n    # 使用经核验的人员编号比较\n    a, b = persons.get(maker), persons.get(checker)\n    return bool(a and b and a != b and checker in reviewers)",
+    "tests": "p = {\"dev1\":\"P7\",\"qa1\":\"P7\",\"qa2\":\"P8\"}\nassert not independent(\"dev1\",\"qa1\",p,{\"qa1\"})\nassert independent(\"dev1\",\"qa2\",p,{\"qa2\"})\nassert not independent(\"dev1\",\"qa2\",p,set())\nassert not independent(\"x\",\"qa2\",p,{\"qa2\"})",
+    "stretch": "再对人员所属团队做检查，要求双方均已登记且属于不同团队。",
+    "check": "让 P7 与 P8 同属 team1 时应拒绝，再将 P8 归入 team2 后通过。"
   },
   {
     "n": 113,
-    "title": "重放随机掩码",
-    "goal": "使用随机数生成器状态复现中断后的随机序列。",
-    "why": "设定相同的种子只能回到随机序列的开头。中断发生在第 5 次抽样后，想直接得到第 6 次的结果，就需要保存当时的生成器状态，并在同一实现下恢复。",
+    "title": "按独立人数统计复核票",
+    "goal": "把重复提交、经办人和无资格者剔除，验证两人复核门槛。",
+    "why": "一个人点击两次同意，日志会出现两条事件。按人员去重后才知道独立的同意人数。本题只处理同一版本的同意票，暂不考虑反对意见和票据到期。",
     "fig": [
-      "重放丢弃掩码",
-      "种子 42",
-      "消耗前 5 个随机数",
-      "保存生成器状态",
-      "复现接下来的 5 项"
+      "两票门槛",
+      "三名合格复核人",
+      "甲同意两次",
+      "乙同意一次",
+      "合计 2 人"
     ],
-    "task": "实现 replay(seed, used, count)，用独立 Random 实例跳过 used 次 random() 后存状态。以随机数不小于 0.5 为 True，返回 (连续生成的布尔列表, 新实例恢复后生成的布尔列表)。",
-    "code": "from random import Random\n\ndef replay(seed, used, count):\n    rng = Random(seed)\n    for _ in range(used):\n        rng.random()\n    state = rng.getstate()\n    live = [rng.random() >= 0.5 for _ in range(count)]\n    restored = Random(0)\n    restored.setstate(state)\n    return live, [restored.random() >= 0.5 for _ in range(count)]",
-    "tests": "mask = [True,True,False,False,False]\nassert replay(42,5,5) == (mask,mask)\nassert replay(42,0,0) == ([],[])\nassert replay(42,0,5)[0] != mask",
-    "stretch": "新增独立的数据打乱随机源，只让它额外抽样一次，检查掩码是否保持一致。",
-    "check": "原掩码为真、真、假、假、假，打乱随机源的额外调用不应改变任何一位。"
+    "task": "写 quorum(maker, eligible, votes)。均使用人员编号，eligible 为集合，votes 为同意人员列表。排除经办人和无资格者，返回 (有效人数, 是否至少两人)。",
+    "code": "def quorum(maker, eligible, votes):\n    # 每个独立复核人只计一票\n    voters = (set(votes) & eligible) - {maker}\n    return len(voters), len(voters) >= 2",
+    "tests": "e = {\"A\",\"B\",\"C\"}\nassert quorum(\"M\",e,[\"A\",\"A\",\"B\"]) == (2,True)\nassert quorum(\"A\",e,[\"A\",\"B\",\"X\"]) == (1,False)\nassert quorum(\"M\",e,[]) == (0,False)",
+    "stretch": "补充有资格的独立复核人一票否决规则。分别测试两票同意加 C 反对、加 X 反对。",
+    "check": "C 在合格名单中，结果为拒绝。X 不在名单中，其反对不改变两票同意的结果。"
   },
   {
     "n": 114,
-    "title": "在梯度累积中途重启",
-    "goal": "将未提交的梯度和与累积计数纳入可恢复状态。",
-    "why": "每三个等大微批才更新一次，处理完第五个微批时仍有两份梯度尚未提交。如果只保存权重和更新次数，重启后要么丢失这两份梯度，要么把它们重复算一遍。",
+    "title": "审批只对应确定的变更",
+    "goal": "核对工单、目标、版本和参数，拒绝沿用旧审批。",
+    "why": "审批人确认的是一份明确的变更。即使工单号保持不变，只要执行目标或参数改变，就要重新核对。本题限定四个字段都是非空字符串，便于无歧义地比较。",
     "fig": [
-      "第 5 个微批后暂停",
-      "前三项完成 1 次更新",
-      "暂存 4 加 5 等于 9",
-      "恢复后读入 6",
-      "第二次平均梯度为 5"
+      "同一工单的两个版本",
+      "批准 T7 版本 v2",
+      "请求改成 v3",
+      "需要重新审批"
     ],
-    "task": "写 resume_acc(state, grads, k)，state 为 (权重, 未提交梯度和, 已累积数量, 更新次数)。逐个处理等大微批标量梯度，每满 k 项以学习率 1 减去平均梯度，保留尾项并返回状态。",
-    "code": "def resume_acc(state, grads, k):\n    w,total,count,step = state\n    for g in grads:\n        total += g\n        count += 1\n        if count == k:\n            w -= total/k\n            total,count,step = 0,0,step+1\n    return w,total,count,step",
-    "tests": "mid = resume_acc((10,0,0,0),[1,2,3,4,5],3)\nassert mid == (8,9,2,1)\nassert resume_acc(mid,[6],3) == (3,0,0,2)\nassert resume_acc(mid,[],3) == mid",
-    "stretch": "枚举六个微批之间的所有暂停点，把中间状态经过 JSON 往返再恢复。",
-    "check": "每条路径最终都应得到权重 3、两次更新以及清零的暂存量。"
+    "task": "写 matches(approved, request)。两份字典必须恰含 ticket、target、version、mode，值均为非空字符串且逐项相同，字段顺序不影响结果。其余返回 False。",
+    "code": "def matches(approved, request):\n    required = {\"ticket\",\"target\",\"version\",\"mode\"}\n    # 避免两份同样残缺的记录互相匹配\n    return (set(approved) == required and approved == request\n            and all(isinstance(v,str) and v.strip() for v in approved.values()))",
+    "tests": "a = dict(ticket=\"T7\",target=\"demo\",version=\"v2\",mode=\"trial\")\nassert matches(a,dict(reversed(list(a.items()))))\nassert not matches(a,dict(a,version=\"v3\"))\nassert not matches({}, {})\nassert not matches(a,dict(a,note=\"extra\"))",
+    "stretch": "固定批准记录，把请求的四个字段逐一单独改变，统计仍被放行的次数。",
+    "check": "4 次单字段变更都应拒绝，原样重放仍匹配。匹配只说明内容一致，尚未校验有效期。"
   },
   {
     "n": 115,
-    "title": "拒绝尚未写完的快照",
-    "goal": "用提交标记与内容摘要筛选可以安全读取的最近版本。",
-    "why": "异步保存时，文件已经出现不代表所有数据都已写完。这个内存模型先验证提交状态，再比对内容摘要。摘要只能帮助检测意外损坏，无法证明文件来自可信发布者。",
+    "title": "重放变更后的审批失效",
+    "goal": "从按时间排序的工单事件中提取当前轮次仍有效的同意票。",
+    "why": "工单从 v1 修改成 v2 再改回 v1，旧票仍属于第一次评审。为避免旧审批重新生效，每发生一次修改就清空已有同意票，要求对当前轮次重新确认。",
     "fig": [
-      "回退到最近有效版本",
-      "第 3 版未提交",
-      "第 2 版摘要不符",
-      "第 1 版完整",
-      "加载第 1 版"
+      "工单返回原版本",
+      "甲批准 v1",
+      "改成 v2 再改回",
+      "原票清空",
+      "乙重新批准"
     ],
-    "task": "实现 latest(records)，输入按时间升序的 (版本号, bytes 内容, SHA256 十六进制摘要, 是否已提交)。倒序返回首个有效版本号，无有效记录返回 None。",
-    "code": "from hashlib import sha256\n\ndef latest(records):\n    for version,data,digest,committed in reversed(records):\n        if committed and sha256(data).hexdigest() == digest:\n            return version\n    return None",
-    "tests": "from hashlib import sha256\nh = sha256(b\"ok\").hexdigest()\nassert latest([(1,b\"ok\",h,True),(2,b\"o\",h,True),(3,b\"ok\",h,False)]) == 1\nassert latest([]) is None\nassert latest([(2,b\"ok\",h,False)]) is None",
-    "stretch": "改为每版包含两个分片，只有编号齐全且两份摘要都正确才允许恢复。",
-    "check": "删去最新版本的任意一个分片后，应选择上一个完整版本，并写出拒绝原因。"
+    "task": "写 round_votes(events)。有序事件为 (\"edit\", 版本) 或 (\"yes\", 人员)，第一次编辑前的票忽略，每次编辑清票。返回 (当前版本或 None, 本轮同意人员集合)。",
+    "code": "def round_votes(events):\n    version, voters = None, set()\n    for kind, value in events:\n        if kind == \"edit\":\n            # 同名版本也可能是新一轮\n            version, voters = value, set()\n        elif kind == \"yes\" and version is not None:\n            voters.add(value)\n    return version, voters",
+    "tests": "ev = [(\"edit\",\"v1\"),(\"yes\",\"A\"),(\"edit\",\"v2\"),(\"edit\",\"v1\")]\nassert round_votes(ev) == (\"v1\",set())\nassert round_votes(ev+[(\"yes\",\"B\")]) == (\"v1\",{\"B\"})\nassert round_votes([(\"yes\",\"A\")]) == (None,set())",
+    "stretch": "增加 withdraw 事件，只撤销指定人员本轮的票，重复撤销不报错。",
+    "check": "A 和 B 同意后 A 连续撤回两次，最终只剩 B 的票。"
   },
   {
     "n": 116,
-    "title": "跨进程数重新分片",
-    "goal": "按全局坐标还原参数，再分给不同数量的训练进程。",
-    "why": "重启后进程数量可能改变，原先的文件编号就不能直接当作新的归属。先按全局偏移排序，再检查区间是否连续，最后按目标进程数均分。本题在内存中重建完整向量以演示规则。",
+    "title": "让重复提交只产生一次记录",
+    "goal": "用请求编号区分第一次接收、同内容重试和编号冲突。",
+    "why": "执行器刚记录成功，调用方却没收到回复，于是再次提交。对照第一次被接受的内容可以识别重试。这里演示单进程内的去重逻辑，重启和并发下还需可靠存储与原子操作。",
     "fig": [
-      "从三端变为两端",
-      "旧分片长度 4、4、3",
-      "按偏移还原 11 项",
-      "新分片长度 6、5"
+      "三次到达同一编号",
+      "首次接收 v1",
+      "重试 v1",
+      "冲突 v2",
+      "总计登记 1 次"
     ],
-    "task": "实现 reshard(parts, n, p)，parts 是无序的 (起始偏移, 非空元素列表)。缺口、重叠、总长度错误均抛 ValueError。按连续区间分给 p 个进程，余数从前往后每端多取一项。",
-    "code": "def reshard(parts, n, p):\n    values = []\n    for start,chunk in sorted(parts,key=lambda x:x[0]):\n        if start != len(values):\n            raise ValueError(\"gap or overlap\")\n        values.extend(chunk)\n    if len(values) != n:\n        raise ValueError(\"length\")\n    width,extra = divmod(n,p)\n    cuts = [i*width + min(i,extra) for i in range(p+1)]\n    return [values[a:b] for a,b in zip(cuts,cuts[1:])]",
-    "tests": "assert reshard([(2,[3]),(0,[1,2])],3,2) == [[1,2],[3]]\nassert reshard([(0,[5])],1,2) == [[5],[]]\nassert reshard([],0,2) == [[],[]]",
-    "stretch": "计算每个新分片与旧分片的区间交集，直接读取交叠段，避免重建完整向量。",
-    "check": "原向量 0 到 10，三端转两端后新端 0 持有 0 到 5，端 1 持有 6 到 10。"
+    "task": "实现 dedup(rows)。每行是 (唯一请求编号, 不可变内容字符串)。首次出现记 new，同编号同内容记 retry，不同内容记 conflict。返回对应列表，冲突不能覆盖原记录。",
+    "code": "def dedup(rows):\n    seen, status = {}, []\n    for key, payload in rows:\n        # 只登记第一次接受的内容\n        if key not in seen:\n            seen[key] = payload\n            status.append(\"new\")\n        else:\n            status.append(\"retry\" if seen[key] == payload else \"conflict\")\n    return status",
+    "tests": "assert dedup([(1,\"v1\"),(1,\"v1\"),(1,\"v2\"),(1,\"v1\")]) == [\"new\",\"retry\",\"conflict\",\"retry\"]\nassert dedup([(1,\"x\"),(2,\"x\")]) == [\"new\",\"new\"]\nassert dedup([]) == []",
+    "stretch": "将去重键改成项目与请求编号的组合，比较两项目都用编号 1 的结果。",
+    "check": "A 和 B 各自第一次提交都为 new，随后 A 的同内容重试为 retry。"
   },
   {
     "n": 117,
-    "title": "迁移检查点格式",
-    "goal": "实现可重复执行的版本迁移，并在模型形状不兼容时拒绝加载。",
-    "why": "随着优化器配置扩展，学习率可能从顶层字段移入子对象。若迁移函数再次处理已经升级的快照，必须保持内容不变，否则重复启动可能逐次损坏配置。",
+    "title": "关键检查缺失时停止执行",
+    "goal": "让高风险操作只在所有指定检查明确成功时进入下一步。",
+    "why": "策略服务暂时没有响应，与服务明确同意是不同状态。若只搜索显式失败值，缺失字段会被漏掉。本题要求四项证据都存在且为布尔真，缺一项就返回具体原因。",
     "fig": [
-      "从旧格式到新格式",
-      "核对权重长度",
-      "将 lr 移进 optimizer",
-      "保留原动量",
-      "写入版本 2"
+      "完整证据链",
+      "身份与策略通过",
+      "审批已确认",
+      "审计状态缺失",
+      "停止并报 audit"
     ],
-    "task": "写 migrate(state, width)。v1 含 version、weights 列表、v、lr，v2 仅把 lr 移入新建的 optimizer 字典。返回独立副本，拒绝未知版本和权重长度变化。",
-    "code": "from copy import deepcopy\n\ndef migrate(state, width):\n    data = deepcopy(state)\n    if data[\"version\"] not in (1,2) or len(data[\"weights\"]) != width:\n        raise ValueError(\"incompatible\")\n    if data[\"version\"] == 1:\n        data[\"optimizer\"] = {\"lr\": data.pop(\"lr\")}\n        data[\"version\"] = 2\n    return data",
-    "tests": "s = dict(version=1,weights=[2],v=0.4,lr=0.1)\nr = migrate(s,1)\nassert r == dict(version=2,weights=[2],v=0.4,optimizer={\"lr\":0.1})\nassert migrate(r,1) == r\nr[\"weights\"][0] = 7\nassert s[\"weights\"] == [2] and s[\"lr\"] == 0.1",
-    "stretch": "增加 v2 必填字段检查，向加载器传入缺少学习率的 optimizer 空字典。",
-    "check": "合法 v2 连续迁移两次内容不变，缺少学习率的样本应明确报错。"
+    "task": "写 missing(checks)，输入检查字典。按 identity、policy、approval、audit 顺序返回缺失或不严格为 True 的名称列表。空列表表示四项通过，忽略附加说明。",
+    "code": "def missing(checks):\n    required = (\"identity\",\"policy\",\"approval\",\"audit\")\n    # 逐项核对必要证据，缺项也会报出\n    return [k for k in required if checks.get(k) is not True]",
+    "tests": "ok = dict(identity=True,policy=True,approval=True,audit=True)\nassert missing(ok) == []\nassert missing(dict(ok,policy=None,audit=1)) == [\"policy\",\"audit\"]\nassert missing({\"approval\":True}) == [\"identity\",\"policy\",\"audit\"]",
+    "stretch": "按原因拆出两张清单。明确为 False 的列入拒绝，其余缺失或非布尔值列入待核实。",
+    "check": "把 policy 设为 False、audit 设为 None 时，拒绝列表只有 policy，待核实列表只有 audit。"
   },
   {
     "n": 118,
-    "title": "量化检查点频率的成本",
-    "goal": "比较写入耗时与故障后的重算耗时，按给定故障轨迹选择间隔。",
-    "why": "保存越勤，每次故障丢掉的进度越少，但写盘也会占用更多训练时间。假设每次故障发生在该步保存完成之后，重算量就是故障步号对间隔取余，重跑时相同故障不再触发。",
+    "title": "把审批积压交还给调度器",
+    "goal": "在有限的人审时间里先处理快到期的任务，并明确区分过期与待审。",
+    "why": "人审容量有限。把到期前无法完成的任务标出，供上游重新申请，不能因为快到期就自动批准。这里按到期时间排序，假定每份审核耗时相同，全批都已到达。",
     "fig": [
-      "每 10 步保存一次",
-      "100 步训练用 200 秒",
-      "保存 10 次用 60 秒",
-      "重跑 7 加 2 步",
-      "总共 278 秒"
+      "人审时段 10 分钟",
+      "每份用时 4 分钟",
+      "截止 4、8、10、20",
+      "可审 2 份",
+      "另 2 份待处理"
     ],
-    "task": "实现 elapsed(steps, interval, failures)。每步 2 秒，正整数间隔的整倍数步末保存，每次 6 秒。每个故障步只触发一次，无强制收尾保存，忽略加载时间。返回总秒数。",
-    "code": "def elapsed(steps, interval, failures):\n    saves = steps // interval\n    redo = sum(s % interval for s in failures)\n    return 2*(steps+redo) + 6*saves",
-    "tests": "assert elapsed(100,10,[37,82]) == 278\nassert elapsed(100,10,[40]) == 260\nassert elapsed(4,10,[]) == 8",
-    "stretch": "对第 37、82 步故障的轨迹穷举间隔 5 到 30，列出总时长最短的全部间隔。",
-    "check": "间隔 10 对应 278 秒，此轨迹的最优间隔是 27 步，总计 240 秒。"
+    "task": "写 review(rows, minutes, cost)。rows 为 (截止分钟, 唯一字符串编号)，从 0 开始按元组升序排。完成时刻须严格早于截止且不超过人审时段，cost 为正。返回 (排入列表, 赶不上截止列表, 超时段列表)，只列编号。先测截止，跳过不耗时。",
+    "code": "def review(rows, minutes, cost):\n    now, ready, late, wait = 0, [], [], []\n    for deadline, key in sorted(rows):\n        # 排入审核不会自动授予操作权限\n        if now + cost >= deadline:\n            late.append(key)\n        elif now + cost > minutes:\n            wait.append(key)\n        else:\n            ready.append(key)\n            now += cost\n    return ready, late, wait",
+    "tests": "r = [(4,\"a\"),(8,\"b\"),(10,\"c\"),(20,\"d\")]\nassert review(r,10,4) == ([\"b\",\"c\"],[\"a\"],[\"d\"])\nassert review([(5,\"a\")],4,4) == ([\"a\"],[],[])\nassert review([],0,4) == ([],[],[])",
+    "stretch": "将每份审核时间从 4 分钟降到 3 分钟，保持原截止时间和时段，重新生成三张清单。",
+    "check": "a、b、c 均能排入，d 留待下一时段。排入数量从 2 提高到 3，没有跳过审核。"
   },
   {
     "n": 119,
-    "title": "追踪中断恢复后的首次分歧",
-    "goal": "对比连续训练和恢复训练两条完整轨迹，定位遗漏动量的首次影响。",
-    "why": "最终权重接近并不能证明中途更新完全一致。对同一批固定梯度逐步记录动量与权重，在恢复分支中故意清空速度，先比较动量再比较权重，就能看见误差如何传递。",
+    "title": "组装变更工单的授权判定器",
+    "goal": "将身份、租期、范围、内容与独立审批组合为可解释的离线判定。",
+    "why": "模拟工单以人员编号标记经办人，操作只指向虚构的演练环境。执行前需要再次核对授权和准确版本。每层只负责一个问题，第一项失败原因决定退回给哪一方。",
     "fig": [
-      "恢复时遗漏动量",
-      "首步梯度 2 使动量为 2",
-      "重启后梯度为 0",
-      "正确动量 1.8",
-      "错误动量 0"
+      "工单 T7 版本 v2",
+      "身份与租期",
+      "目标与动作",
+      "核对版本及独立复核",
+      "给出判定理由"
     ],
-    "task": "写 audit(grads, cut, reset)。初始 w=v=0，逐步计算 v=0.9v+g、w=w−0.1v。恢复路径在完成 cut 步后用 JSON 往返保存状态，reset 为真时清零动量。返回随后首个差异 (一步起算的步号, 字段名, 绝对误差)，先查 v 后查 w，差异不超过 1e−10 视为一致，无差异返回 None。",
-    "code": "import json\n\ndef audit(grads, cut, reset):\n    w = v = rw = rv = 0.0\n    for i,g in enumerate(grads,1):\n        if i == cut+1:\n            rw,rv = json.loads(json.dumps([rw,rv]))\n            if reset:\n                rv = 0.0\n        v,rv = 0.9*v+g,0.9*rv+g\n        w,rw = w-0.1*v,rw-0.1*rv\n        for key,delta in ((\"v\",abs(v-rv)),(\"w\",abs(w-rw))):\n            if delta > 1e-10:\n                return i,key,delta\n    return None",
-    "tests": "assert audit([2,0,1],1,False) is None\nassert audit([2,0,1],1,True) == (2,\"v\",1.8)\nassert audit([0,0],1,True) is None\nassert audit([],0,True) is None",
-    "stretch": "让恢复路径保留动量但把学习率减半，再用 [2,0,1] 在第一步后重启。",
-    "check": "新的首个差异出现在第 2 步的 w，绝对误差约 0.09。保留原学习率时两条轨迹一致。"
+    "task": "写 authorize(req, lease, approval, reviewers, now)。req 为 (经办人, 工单, 目标, 动作, 版本)，lease 为 (持有人, 生效, 失效, 允许的目标动作对集合)，approval 为 (批准的完整请求, 复核人)。按序检查持有人一致、左闭右开租期、范围、请求一致、复核人有资格且不同于经办人，失败依次返回 identity、time、scope、change、review，通过返回 allow。输入均为结构完整的模拟记录，人员编号已核验。",
+    "code": "def authorize(req, lease, approval, reviewers, now):\n    actor, ticket, target, action, version = req\n    holder, start, end, pairs = lease\n    approved, checker = approval\n    # 核对整张工单，任何变更都需要重审\n    checks = [(\"identity\",actor == holder), (\"time\",start <= now < end),\n              (\"scope\",(target,action) in pairs), (\"change\",approved == req),\n              (\"review\",checker in reviewers and checker != actor)]\n    return next((reason for reason,ok in checks if not ok), \"allow\")",
+    "tests": "r = (\"A\",\"T7\",\"demo\",\"apply\",\"v2\")\nl = (\"A\",2,8,{(\"demo\",\"apply\")})\nassert authorize(r,l,(r,\"B\"),{\"B\"},2) == \"allow\"\nassert authorize(r,l,(r,\"B\"),{\"B\"},8) == \"time\"\nassert authorize(r,l,(r,\"A\"),{\"A\"},4) == \"review\"\nassert authorize(r,l,(r[:-1]+(\"v1\",),\"B\"),{\"B\"},4) == \"change\"\nassert authorize(r,l[:3]+(set(),),(r,\"B\"),{\"B\"},4) == \"scope\"",
+    "stretch": "保存一张决策表，固定其他字段，分别改变持有人和复核人资格。再让两项同时失效，核对失败优先级。",
+    "check": "三行理由依次为 identity、review、identity。提交带预期值和实测值的表，注明尚未接入真实身份或执行系统。"
   },
   {
     "n": 120,
-    "title": "交付可复现的双进程训练演示",
-    "goal": "用两个真实 CPU 子进程计算局部统计量，完成中断、保存、重启和全批训练对照。",
-    "why": "固定样本和标签 2x 时，梯度可写成 2(w−2) 乘 x² 的均值。两个子进程只需分别计算平方和与计数，父进程归约一次即可重复利用。这是线性模型特例，不能据此估算真实 DDP 的每步通信成本。",
+    "title": "交付可重放的授权审计报告",
+    "goal": "验证撤权、审批变更、重复请求和审计中断对整批模拟工单的影响。",
+    "why": "一张获批工单可能在队列里重试多次。每次到达先检查当前权限和审计可用性，再看工单版本与重复记录。本题用决策序列和唯一登记数做交付证据，实际不触发变更。",
     "fig": [
-      "双进程重启验收",
-      "子进程返回 10 和 20",
-      "全局平方均值 7.5",
-      "保存第 5 步状态",
-      "重启后对齐第 10 步"
+      "同一工单的四次请求",
+      "批准后登记",
+      "重试不重复登记",
+      "修改后要求复核",
+      "撤权后停止"
     ],
-    "task": "实现 train2(xs, state, steps)，xs 为固定非空数值列表。按奇偶位置切片，启动两个本机 Python 子进程并发计算各片平方和与数量，超时 5 秒。父进程从 (w,v,更新步,累计样本数) 再跑 steps 步全批训练，v=0.9v+梯度，学习率 0.01，返回新状态。用 JSON 传递中途快照。",
-    "code": "import json, subprocess, sys\nfrom concurrent.futures import ThreadPoolExecutor\n\ndef train2(xs, state, steps):\n    src = \"import sys,json; x=json.load(sys.stdin); print(json.dumps([sum(t*t for t in x),len(x)]))\"\n    def worker(chunk):\n        proc = subprocess.run([sys.executable, \"-I\", \"-c\", src],\n            input=json.dumps(chunk), text=True, capture_output=True,\n            timeout=5, check=True)\n        return json.loads(proc.stdout)\n    with ThreadPoolExecutor(max_workers=2) as pool:\n        stats = list(pool.map(worker, [xs[::2],xs[1::2]]))\n    total,n = (sum(col) for col in zip(*stats))\n    w,v,step,cursor = state\n    for _ in range(steps):\n        v = 0.9*v + 2*(w-2)*total/n\n        w -= 0.01*v\n    return w,v,step+steps,cursor+steps*n",
-    "tests": "import json\nxs, start = [1,2,3,4], (0,0,0,0)\nassert train2(xs,start,1) == (0.3,-30,1,4)\nassert train2([1],start,1) == (0.04,-4,1,1)\nmid = json.loads(json.dumps(train2(xs,start,5)))\nresult = train2(xs,mid,5)\nassert result[2:] == (10,40)\nw = v = 0\nfor _ in range(10):\n    v = 0.9*v + sum(2*(w*x-2*x)*x for x in xs)/len(xs)\n    w -= 0.01*v\nassert abs(result[0]-w) < 1e-10 and abs(result[1]-v) < 1e-10",
-    "stretch": "接入 D115 的提交与摘要检查，保存第 3 和第 5 步的状态，损坏第 5 步后从第 3 步恢复。交付命令、状态摘要和误差表。",
-    "check": "回退后再跑 7 步，计数为 10 步、40 条样本，权重与动量都和单机连续训练相差不到 1e−10。"
+    "task": "写 replay(events, approved)。approved 将工单映射到批准版本。每条有序事件为 (工单, 版本, 当前授权通过, 审计可用)，后两项来自独立检查。依次判定两项未全为 True 记 stop，缺审批或版本不符记 review，已登记过的工单版本对记 retry，否则登记并记 accept。返回 (逐条结果, 登记总数)。",
+    "code": "def replay(events, approved):\n    seen, log = set(), []\n    for key, version, authorized, audit in events:\n        # 每次到达都要复查，拒绝项不占用登记编号\n        if authorized is not True or audit is not True:\n            result = \"stop\"\n        elif key not in approved or approved[key] != version:\n            result = \"review\"\n        elif (key,version) in seen:\n            result = \"retry\"\n        else:\n            seen.add((key,version))\n            result = \"accept\"\n        log.append(result)\n    return log, len(seen)",
+    "tests": "a = (\"T7\",\"v2\",True,True)\nevents = [a,a,(\"T7\",\"v3\",True,True),(\"T7\",\"v2\",False,True)]\nassert replay(events,{\"T7\":\"v2\"}) == ([\"accept\",\"retry\",\"review\",\"stop\"],1)\nassert replay([(\"T7\",\"v2\",True,None),a],{\"T7\":\"v2\"}) == ([\"stop\",\"accept\"],1)\nassert replay([a],{}) == ([\"review\"],0)\nassert replay([],{}) == ([],0)",
+    "stretch": "把 D119 的 allow 判定转成授权布尔值。在首例前插入审计不可用的一次到达，再重放，汇总 4 类结果和登记总数。",
+    "check": "5 次到达应有 stop 2 次，accept、retry、review 各 1 次，唯一登记 1 次。附上决策表、重放脚本和一条说明，解释为何内存记录不能保证跨重启去重。"
   }
 ]

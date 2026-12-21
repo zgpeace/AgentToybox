@@ -15,14 +15,21 @@ START = date(2026, 12, 14)
 WEB = "https://zgpeace.github.io/ai-infra/"
 GH = "https://github.com/zgpeace/AgentToybox/blob/main/AI-Infra/"
 COLAB = "https://colab.research.google.com/github/zgpeace/AgentToybox/blob/main/AI-Infra/notebooks/"
-PHASES = ["推理压测、质量与成本", "推理引擎与显存", "GPU 编程与性能分析", "分布式训练与恢复", "强化学习基础设施", "部署、可靠性与开源"]
+PHASES = [
+  "推理、排队与并发调度",
+  "多 Agent 编排与协作",
+  "Agent 评测与可观测性",
+  "身份、权限与隔离",
+  "AI 安全防御与恢复",
+  "Agent 控制平面实战"
+]
 OUTCOMES = [
-    "给出单条请求的质量、延迟和费用，按约束选择模型，保留所有失败样本。",
-    "从模型形状反推 KV 容量，提交使用同一负载的双引擎对照报告。",
-    "先验证算子结果，再报告配对计时与误差。对缺少真机验证的推论单独标注。",
-    "用两个本地子进程计算训练统计量，验证中断恢复与连续训练等价。",
-    "把采样版本、验证器、组内优势和策略更新接起来，重放异常日志。",
-    "演练服务发布与回滚，复跑六份作品，把假设、证据和失败情况放在一起。"
+  "实现工单调度器，比较 1、3、5 个 Worker 的吞吐、成本及单人审核积压。",
+  "让需求、开发、测试三个角色协作，合并版本化的测试报告，把例外送交人工复核。",
+  "从合成日志还原调用链，按质量、预算与合格吞吐选择并发度，列出失败样本。",
+  "实现离线授权决策器，验证经办复核、到期撤权和版本变更，重放每一次决定。",
+  "生成防御审计报告，逐单核对来源、字段、动作和回执，演练暂停与恢复。",
+  "组合前五阶段的成果，在 1、3、5 个 Agent 之间做选择。交付可复跑的决策报告与回退条件。"
 ]
 LEVELS = ["读懂输入与输出", "独立实现", "做对照实验", "诊断与取舍", "整合与交付"]
 
@@ -128,6 +135,8 @@ def build(ds, site=None):
 
 **阶段作品**　{outcome}
 
+[贯穿实验与交付标准](../PROJECT.md) · [1、3、5 个 Agent 的工单回放器](../labs/agent_replay.py)
+
 每天 60 分钟。10 分钟看图并预测，35 分钟写函数，10 分钟跑断言，5 分钟记录证据。主线只需 Python 3.10+。先做基础题，再按时间做进阶题。图示参数均为教学示例。
 
 本地使用 `python3 labs/course.py start {q*30-29}` 打印首题骨架和测试。把 start 换成 demo 可运行参考解。'''
@@ -143,7 +152,7 @@ def build(ds, site=None):
 3. **验证 10 分钟**　运行第二格测试。增加一个反例，再展开第三格参考解。参考解在独立函数中运行，保留你的实现。
 4. **记录 5 分钟**　保留输入、预期、实际输出、环境和一个失效边界。实测与模拟分开写。
 
-主线使用标准库。最后的随机权重 Transformers 实验选做，可跳过。[本阶段题单]({GH}plan/M{q}.md) · [纯 Python 训练小模型]({GH}labs/tiny_lm.md)''')]
+主线使用标准库。[贯穿实验]({GH}PROJECT.md) 的代码在本册末尾。最后的随机权重 Transformers 实验选做，可跳过。[本阶段题单]({GH}plan/M{q}.md) · [纯 Python 训练小模型]({GH}labs/tiny_lm.md)''')]
         for offset, d in enumerate(ds[30*(q-1):30*q]):
             n = d["n"]
             k = day_key(n)
@@ -186,11 +195,34 @@ flowchart LR
 {template(d)}
 ```
 
+</details>
+
+<details>
+<summary>参考解与自测</summary>
+
+```python
+{demo(d)}
+```
+
 </details>'''
             md.append(body)
             cells.extend(day_cells(d, q, unit))
         if q < 6:
             md.append(f'[下一阶段 · {PHASES[q]}](M{q+1}.md)')
+        # 每册附同一份可离线运行的工单回放器，逐月增加观察任务。
+        exercise = [
+            "把每单人审时间由 2 分钟改为 4 分钟，比较机器完工和全部复核完毕的时间。",
+            "比较全量复核和仅复核异常。打印需要返工、审批或拦截的工单号。",
+            "用 good_per_hour 和 cost_per_good 给出配置建议。将失败工单的费用从分子去掉，检查结论是否改变。",
+            "把 T06 的动作改成一个未知动作，确认其被拒绝。检查它没有被计入合格交付。",
+            "逐单核对 T03、T06 和 T09 的处置。给所有异常记录补一条断言，说明如何安全恢复。",
+            "先做一次全量复核，再对照 D180 的时间、单价和固定费用口径。解释为什么两份报告的时长可比而总费用不同。"
+        ][q-1]
+        cells.append(cell("project-intro", "## 贯穿实验 · 15 张模拟工单\n\n" + exercise + "\n\n本例每机器分钟计 2 分，不计人力和固定费用。90 分钟内通过才算合格。所有动作均为模拟。更多说明见[项目指南](" + GH + "PROJECT.md)。"))
+        source = (ROOT/"labs/agent_replay.py").read_text().split('if __name__ == "__main__":')[0]
+        source += 'for size, result in compare().items():\n    print(size, result)\n'
+        source += 'print("混合任务 · 只复核异常", compare("mixed", exceptions_only=True))'
+        cells.append(cell("project-replay", source, "code"))
         cells.append(cell("hf-about", '''## 选做 · 使用真实的 Transformers 接口
 
 在独立环境安装 torch 与 transformers。打开下一格，把 RUN_EXTRA 改为 True 后运行。只构建随机权重的微型 GPT-2，不下载预训练权重。记录依赖版本和设备，随机输出没有语言质量含义。'''))
@@ -206,7 +238,7 @@ flowchart LR
         plans.append("\n\n".join(snap))
     if site:
         site = Path(site)
-        write(site/'plan.js', 'window.infraPlan='+compact(plans)+';')
+        write(site/'plan.js', 'window.infraPlan='+compact(plans)+';\nwindow.coursePhases='+compact(PHASES)+';\nwindow.courseOutcomes='+compact(OUTCOMES)+';')
         write(site/'lessons.js', 'const labs='+compact(labs)+';\nconst units='+compact(units)+';')
         shutil.copyfile(ROOT/'labs/visuals.js', site/'visuals.js')
 

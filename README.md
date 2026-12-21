@@ -6,7 +6,7 @@
 
 ## [AI Infrastructure · 每天一小时](AI-Infra/README.md)
 
-AI Infra 180 Days Challenge · 半年六个阶段，从推理压测到 GPU、分布式训练、GRPO 和服务部署。欢迎一起复现实验、补充资源和维护专题。
+AI Infra 180 Days Challenge · 半年六个阶段，从推理与排队到多 Agent 编排、评测、权限、AI 安全与控制平面实战。欢迎一起复现实验、补充资源和维护专题。
 
 [打开动态打卡页](https://zgpeace.github.io/ai-infra/) · [第一周](AI-Infra/plan/M1.md#w001) · [每日打卡](AI-Infra/CHECKIN.md) · [行业动态](AI-Infra/radar/README.md) · [参与共建](AI-Infra/CONTRIBUTING.md) · [English](AI-Infra/EN.md)
 

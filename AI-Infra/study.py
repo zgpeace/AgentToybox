@@ -60,7 +60,9 @@ def load_plan():
 # 离线校验本地文件和周标题锚点，外部网站的可访问性需另行检查。
 def check():
     for f in ROOT.rglob("*.md"):
-        for link in re.findall(r'\]\(([^)]+)\)',f.read_text(encoding='utf8')):
+        # 先跳过示例代码，避免将下标后的函数调用误判为文档链接。
+        prose = re.sub(r"^`{3}[^\n]*\n.*?^`{3}[ \t]*$", "", f.read_text(encoding="utf8"), flags=re.M | re.S)
+        for link in re.findall(r'\]\(([^)]+)\)', prose):
             if link.startswith("https://"):
                 continue
             # 仅有锚点时目标是当前文件，相对路径则从引用它的文档所在目录解析。
